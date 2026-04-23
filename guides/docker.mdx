@@ -1,0 +1,172 @@
+---
+title: 'Running Medusa in Docker'
+description: 'Build and run the Medusa Docker container, connect to a device over ADB TCP/IP, and understand the trade-offs versus a local Python install.'
+---
+
+Docker gives you a fully isolated Medusa environment without touching your system's Python installation. The provided `Dockerfile` installs all dependencies automatically, so you can go from a fresh clone to a running Medusa session in a few minutes. The main trade-off is network configuration: because ADB communicates over TCP, you need `--net=host` and you must set your device to accept TCP connections before the container can reach it.
+
+## What the Dockerfile does
+
+The project ships a minimal six-line `Dockerfile` at the repository root:
+
+```dockerfile Dockerfile
+FROM python:3
+RUN apt-get update && apt-get install -y android-tools-adb git
+RUN git clone https://github.com/ch0pin/medusa
+RUN pip install --upgrade pip
+RUN cd /medusa && pip install -r requirements.txt --upgrade
+CMD ["/bin/bash"]
+```
+
+It starts from the official `python:3` image, installs `adb` and `git` from the Debian package repository, clones the latest Medusa source from GitHub, installs all Python dependencies, and drops you into a Bash shell on startup. Medusa itself is cloned into `/medusa` inside the container.
+
+<Note>
+Because the Dockerfile clones from GitHub at build time, the container always gets the latest commit on `master`. If you need a specific version, add a `git checkout <tag>` step after the clone, or build from a local copy by adjusting the `COPY` / `RUN` instructions.
+</Note>
+
+## Building and running
+
+<Steps>
+  <Step title="Build the image">
+    Run this from the directory that contains the `Dockerfile` (the repository root):
+
+    ```bash
+    docker build -t medusa:latest ./
+    ```
+
+    The first build takes a few minutes while it downloads the base image and installs dependencies. Subsequent builds are cached and much faster.
+  </Step>
+
+  <Step title="Enable ADB over TCP/IP on your device or emulator">
+    Before starting the container, switch your device into TCP/IP mode. Run this on your **host machine** (where ADB is connected via USB):
+
+    ```bash
+    adb tcpip 5555
+    ```
+
+    For an Android emulator, the same command works — the emulator's ADB daemon listens on TCP by default once you run `tcpip`.
+
+    Find the device's IP address:
+
+    ```bash
+    # Physical device — look for wlan0 or similar
+    adb shell ip addr show wlan0
+
+    # Emulator — usually 10.0.2.15 or check with:
+    adb shell getprop dhcp.eth0.ipaddress
+    ```
+  </Step>
+
+  <Step title="Start the container">
+    Launch an interactive container with host networking:
+
+    ```bash
+    docker run --name medusa --net=host --rm -it medusa:latest
+    ```
+
+    The `--net=host` flag shares the host's network stack with the container, which is how the container's `adb` can reach a device on your local network or a USB-bridged emulator.
+  </Step>
+
+  <Step title="Connect to the device from inside the container">
+    Inside the running container, connect ADB to the device by IP:
+
+    ```bash
+    adb connect <device_ip>:5555
+    ```
+
+    Verify the connection:
+
+    ```bash
+    adb devices
+    ```
+
+    You should see something like:
+
+    ```
+    List of devices attached
+    192.168.1.42:5555    device
+    ```
+  </Step>
+
+  <Step title="Start Medusa">
+    Change into the cloned directory and launch:
+
+    ```bash
+    cd /medusa
+    python3 medusa.py
+    ```
+
+    Medusa enumerates devices and lets you pick the one you just connected.
+  </Step>
+</Steps>
+
+## Physical device vs. emulator
+
+<Tabs>
+  <Tab title="Physical device">
+    Connect the device to your host machine via USB, run `adb tcpip 5555`, then disconnect the USB cable (optional — USB and TCP can coexist). Find the device's Wi-Fi IP and use it inside the container.
+
+    ```bash
+    # On host
+    adb tcpip 5555
+    adb shell ip addr show wlan0 | grep "inet "
+
+    # Inside container
+    adb connect 192.168.1.42:5555
+    ```
+
+    Make sure the host machine and the physical device are on the same Wi-Fi network, or connected through a network that the container can reach via `--net=host`.
+  </Tab>
+  <Tab title="Emulator">
+    Android emulators run on the host and listen on loopback by default. With `--net=host`, the container shares the host's loopback interface, so you can connect directly:
+
+    ```bash
+    # On host — start the emulator, then:
+    adb tcpip 5555
+
+    # Inside container
+    adb connect 127.0.0.1:5555
+    # or use the emulator's bridge address:
+    adb connect 10.0.2.2:5555
+    ```
+
+    If the emulator is an AVD managed by Android Studio, it normally exposes port 5555 on `127.0.0.1` automatically once TCP mode is enabled.
+  </Tab>
+</Tabs>
+
+## Limitations vs. a native install
+
+| Area | Docker container | Native install |
+|---|---|---|
+| USB device access | Not available — TCP/IP only | Full USB support |
+| Frida server | Must be pushed to the device separately | Same |
+| Module/snippet edits | Edit files inside container or mount a volume | Edit directly |
+| Persistence | Container state lost on `--rm`; use volumes or omit `--rm` | Persistent |
+| Python version | Locked to the base image | Your system Python |
+
+<Warning>
+The container does not have USB device access. If your workflow requires a direct USB connection — for example, for `adb forward` port forwarding — run Medusa natively instead of in Docker.
+</Warning>
+
+## Persisting changes
+
+By default, `--rm` removes the container when you exit. To preserve any modules or recipe files you create inside the session, either omit `--rm` or mount a local directory:
+
+```bash
+docker run --name medusa --net=host -it \
+  -v "$(pwd)/my_modules:/medusa/modules/custom" \
+  medusa:latest
+```
+
+Files you write to `/medusa/modules/custom` inside the container will appear in `./my_modules` on your host after the container exits.
+
+<Tip>
+You can also pass a recipe file into the container at startup using a volume mount and the `-r` flag:
+
+```bash
+docker run --name medusa --net=host --rm -it \
+  -v "$(pwd)/recipes:/recipes" \
+  medusa:latest \
+  bash -c "cd /medusa && python3 medusa.py -r /recipes/my_recipe.med"
+```
+</Tip>

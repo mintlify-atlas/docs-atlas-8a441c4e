@@ -1,80 +1,184 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quickstart: Your First Medusa Instrumentation Session"
+description: "Go from a fresh Medusa install to an actively instrumented app — connect a device, load an SSL bypass module, compile, and run against a real package."
 ---
 
-## Get started in three steps
+This guide takes you from a working Medusa installation to your first instrumented app. You will connect a device, pick a module, compile an agent, and attach it to a running application — the same workflow you will use for every analysis session, whether you are bypassing SSL pinning or hunting malware behaviors.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+- Medusa installed (see [Installation](/installation))
+- A rooted Android device or jailbroken iOS device connected to your machine
+- Frida server running on the device
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+## Steps
 
-### Step 2: Deploy your changes
+<Steps>
+  <Step title="Start frida-server on the device">
+    Push the correct `frida-server` binary for your device's CPU architecture to the device and start it as root. For Android over ADB:
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    ```bash
+    adb push frida-server /data/local/tmp/frida-server
+    adb shell "chmod 755 /data/local/tmp/frida-server"
+    adb shell "su -c '/data/local/tmp/frida-server &'"
+    ```
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    For iOS, start `frida-server` through your jailbreak's package manager (e.g., Sileo or Cydia) or via SSH as root.
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    <Note>
+      Download the correct `frida-server` binary for your device from the [Frida releases page](https://github.com/frida/frida/releases). The filename encodes the platform and architecture, for example `frida-server-16.x.x-android-arm64`.
+    </Note>
+  </Step>
 
-### Step 3: Go live
+  <Step title="Launch Medusa">
+    Run the appropriate entry script for your target platform:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    <Tabs>
+      <Tab title="Android">
+        ```bash
+        python3 medusa.py
+        ```
+
+        Medusa prints its logo and immediately enumerates connected devices. If only one device is connected, it selects it automatically. Otherwise it presents a picker.
+      </Tab>
+      <Tab title="iOS">
+        ```bash
+        python3 medusa_ios.py
+        ```
+
+        Medusa prints its logo and enumerates connected iOS devices. Select your jailbroken device from the list.
+      </Tab>
+    </Tabs>
+
+    After device selection, you land at the interactive prompt:
+
+    ```
+    (emulator-5554) medusa➤
+    ```
+  </Step>
+
+  <Step title="Select a device (if needed)">
+    If you need to switch devices mid-session or Medusa did not auto-select one, use `loaddevice`:
+
+    ```
+    medusa> loaddevice
+    ```
+
+    Medusa lists all devices Frida can see — USB, network, and local emulators — and presents a picker. Once selected, the prompt updates to show the device ID.
+  </Step>
+
+  <Step title="Browse and add a module">
+    List all available modules to see what Medusa ships with:
+
+    ```
+    medusa> show all
+    ```
+
+    To get details about a specific module before loading it:
+
+    ```
+    medusa> info http_communications/ssl_pinning_bypass
+    ```
+
+    Add the SSL pinning bypass module:
+
+    ```
+    medusa> use http_communications/ssl_pinning_bypass
+    ```
+
+    <Tip>
+      Tab completion works for module paths. Type `use http_communications/` and press Tab to see all modules in that category. This works for any directory prefix.
+    </Tip>
+
+    You can stack multiple modules. Each `use` call appends to the current session. To see what you have loaded:
+
+    ```
+    medusa> show mods
+    ```
+  </Step>
+
+  <Step title="Compile the agent">
+    Once you have added all the modules you need, compile them into a single injectable Frida agent:
+
+    ```
+    medusa> compile
+    ```
+
+    Medusa concatenates the selected module scripts into `agent.js` (Android) or `agent_ios.js` (iOS) and reports success.
+  </Step>
+
+  <Step title="List installed packages and run against your target">
+    List the packages installed on the device to find your target's package name:
+
+    ```
+    medusa> list
+    ```
+
+    Then launch the target application with your compiled agent attached:
+
+    ```
+    medusa> run -f com.example.app
+    ```
+
+    Medusa spawns the app with Frida's `spawn` mode, injects the compiled agent, and resumes execution. Hook output starts appearing in the terminal as the app runs.
+  </Step>
+</Steps>
+
+## Example session
+
+Here is what a complete session looks like from startup through first hook output:
+
+```
+$ python3 medusa.py
+
+    ███╗   ███╗███████╗██████╗ ██╗   ██╗███████╗ █████╗
+    ████╗ ████║██╔════╝██╔══██╗██║   ██║██╔════╝██╔══██╗
+    ██╔████╔██║█████╗  ██║  ██║██║   ██║███████╗███████║
+    ██║╚██╔╝██║██╔══╝  ██║  ██║██║   ██║╚════██║██╔══██║
+    ██║ ╚═╝ ██║███████╗██████╔╝╚██████╔╝███████║██║  ██║
+    ╚═╝     ╚═╝╚══════╝╚═════╝  ╚═════╝ ╚══════╝╚═╝  ╚═╝ (Android) Version: dev
+
+ 🪼 Type help for options 🪼
+
+[*] Enumerating devices...
+[*] Selected device: emulator-5554
+
+(emulator-5554) medusa➤ show all
+[*] Available modules:
+    anti_dynamic_analysis/
+    http_communications/
+    memory_operations/
+    ...
+
+(emulator-5554) medusa➤ use http_communications/ssl_pinning_bypass
+[+] Module added: http_communications/ssl_pinning_bypass
+
+(emulator-5554) medusa➤ compile
+[+] Agent compiled successfully -> agent.js
+
+(emulator-5554) medusa➤ list
+com.android.settings
+com.example.app
+com.google.android.gms
+...
+
+(emulator-5554) medusa➤ run -f com.example.app
+[*] Spawning com.example.app...
+[*] Attaching agent...
+[+] Attached. Resuming...
+
+[ssl_pinning_bypass] TrustManager bypassed
+[ssl_pinning_bypass] OkHttp3 CertificatePinner bypass active
+[ssl_pinning_bypass] Intercepted: GET https://api.example.com/v1/user
+```
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Module Reference" icon="puzzle-piece" href="/modules/overview">
+    Browse all 90+ modules organized by category — SSL bypass, root detection, memory, malware hooks, and more.
+  </Card>
+  <Card title="Command Reference" icon="terminal" href="/reference/commands">
+    Full reference for every interactive Medusa command with flags and usage examples.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

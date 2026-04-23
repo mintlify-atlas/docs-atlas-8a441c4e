@@ -1,0 +1,123 @@
+---
+title: 'HTTP & SSL Modules: Certificate Pinning Bypass'
+description: 'Bypass SSL/TLS certificate pinning on Android with modules for OkHttp3, Flutter, BoringSSL, Volley, and app-specific unpinners for TikTok, Snapchat, and more.'
+---
+
+The `http_communications` category is the most comprehensive in Medusa, covering every major approach to Android SSL/TLS interception. You will find generic multi-method unpinners for apps with standard pinning implementations, native-layer hooks for apps that call into BoringSSL or libssl directly, Flutter TLS disablers, OkHttp3/Retrofit interceptors, and purpose-built bypasses for Instagram, Facebook, Snapchat, and TikTok. Combine several of these in a single session when a single unpinner is not sufficient.
+
+## All modules at a glance
+
+| Module name | What it does |
+|---|---|
+| `ssl_pinning_bypass` | Generic unpinner based on HTTPToolkit; dynamically patches any method that throws `SSLPeerUnverifiedException` |
+| `ssl_pinning_bypass_v2` | Re-pins the app to your Burp/proxy certificate placed at `/data/local/tmp/cert-der.crt` |
+| `universal_SSL_pinning_bypass` | Hooks `X509TrustManager`, `HostnameVerifier`, and common pinning managers; stage first |
+| `v0_multiple_unpinner` | Frida Multiple Unpinning by Maurizio Siddu (v0); broad coverage; stage first |
+| `v2_multiple_unpinner` | Updated multiple-unpinner by incogbyte with additional coverage |
+| `v3_multiple_unpinner` | Latest Maurizio Siddu multiple-unpinner with `setTimeout` wrapper; stage first |
+| `okhttp3_retrofit` | Intercepts OkHttp3 requests and responses including headers and body |
+| `certificate_pinner_builder` | Hooks `okhttp3.CertificatePinner$Builder.add` and replaces pinned hostnames |
+| `flutter_disable_tls_verification` | Disables Flutter's TLS verification using native pattern matching for arm/arm64/x86 |
+| `libssl_ssl_set_custom_verify` | Hooks `SSL_set_custom_verify` in `libssl.so`; effective for native TLS stacks |
+| `openssl_boringssl_key_capture` | Captures TLS session keys from OpenSSL/BoringSSL and writes a `tlskeylog-*.txt` file |
+| `instagram_ssl_pinning_bypass` | Targets Instagram ABIs up to v361; by @eltimusa4 |
+| `instagram_ssl_pinning_bypass_alternative` | Targets Instagram v391+; by @expectedfailure |
+| `facebook_ssl_pinning_bypass` | Targets Facebook up to v539; by @eltimusa4 |
+| `snapchat_ssl_pinning_bypass` | Targets Snapchat up to v12.16 using native pattern matching |
+| `tiktok_ssl_pinning_bypass` | Targets TikTok up to v26.7.5 using native pattern matching |
+| `dns_logger` | Hooks `InetAddress.getAllByName` and prints every DNS lookup |
+| `uri_logger` | Hooks `java.net.URI` to print all URIs constructed by the app |
+| `intercept_json_objects` | Hooks `org.json.JSONObject` to log all JSON data exchanged |
+| `volley_request` | Intercepts Android Volley HTTP library requests and responses |
+| `system_get_proxy` | Returns `null:null` for `System.getProperty` proxy checks, hiding proxy presence |
+
+## Key modules in detail
+
+<AccordionGroup>
+  <Accordion title="ssl_pinning_bypass — generic HTTPToolkit unpinner">
+    The most widely applicable starting point. This module hooks `SSLPeerUnverifiedException.$init` and dynamically generates a patch for the exact class and method that threw the error the first time it is triggered. It also contains explicit hooks for OkHttp, Conscrypt, TrustKit, Appcelerator, and several other libraries. Because it discovers pinning at runtime, it handles heavily obfuscated apps that other static-hook unpinners miss.
+
+    ```bash
+    medusa> use http_communications/ssl_pinning_bypass
+    medusa> compile
+    ```
+  </Accordion>
+
+  <Accordion title="ssl_pinning_bypass_v2 — proxy certificate re-pinning">
+    Loads your proxy's CA certificate from `/data/local/tmp/cert-der.crt` and installs it into the app's `TrustManager`. Push your Burp Suite or mitmproxy DER-encoded certificate to the device before staging this module:
+
+    ```bash
+    adb push burpca-cert-der.crt /data/local/tmp/cert-der.crt
+    ```
+
+    ```bash
+    medusa> use http_communications/ssl_pinning_bypass_v2
+    medusa> compile
+    ```
+  </Accordion>
+
+  <Accordion title="v0 / v2 / v3 multiple_unpinner — broad coverage">
+    Three generations of the Frida Multiple Unpinning script by Maurizio Siddu (v0, v3) and incogbyte (v2). Each covers an overlapping but slightly different set of libraries and Android API levels. All three modules include the note to stage them at index 0 — meaning you should `use` them before any other module in the session. When a single unpinner is not working, try v3 first, then stack v0 on top if needed.
+
+    ```bash
+    medusa> use http_communications/v3_multiple_unpinner
+    medusa> use http_communications/ssl_pinning_bypass
+    medusa> compile
+    ```
+  </Accordion>
+
+  <Accordion title="openssl_boringssl_key_capture — TLS key logging">
+    Captures pre-master secret and session keys from the BoringSSL or OpenSSL native library and writes them to a file named `tlskeylog-<package>-<unix-time>.txt` in the Medusa working directory. Load the resulting file into Wireshark (Edit → Preferences → TLS → Pre-Master Secret log filename) to decrypt captured traffic.
+  </Accordion>
+
+  <Accordion title="flutter_disable_tls_verification — Flutter apps">
+    Flutter compiles its networking stack into `libflutter.so`. This module uses byte-pattern matching across arm, arm64, and x86 ABIs to locate and patch the TLS verification function in the native library, bypassing the Dart-level SSL check that is invisible to Java hooks.
+  </Accordion>
+</AccordionGroup>
+
+## App-specific bypasses
+
+<Tabs>
+  <Tab title="Instagram">
+    Two modules target Instagram's custom pinning implementation:
+
+    - **`instagram_ssl_pinning_bypass`** — supports up to v361.0.0.46.88, all major ABIs (x86, x86_64, armeabi-v7a, arm64-v8a). Credits: @eltimusa4.
+    - **`instagram_ssl_pinning_bypass_alternative`** — targets v391 and later using a different method signature. Credits: @expectedfailure.
+
+    Try the alternative if the primary module fails after an Instagram update.
+  </Tab>
+  <Tab title="Facebook">
+    **`facebook_ssl_pinning_bypass`** targets Facebook up to v539.0.0.54.69 across all four major ABIs. Credits: @eltimusa4.
+  </Tab>
+  <Tab title="Snapchat">
+    **`snapchat_ssl_pinning_bypass`** uses native arm/arm64 byte patterns and targets up to v12.16.0.28. Credits: @eltimusa4.
+  </Tab>
+  <Tab title="TikTok">
+    **`tiktok_ssl_pinning_bypass`** uses native arm/arm64/x86 pattern matching and targets up to v26.7.5. Credits: @eltimusa4.
+  </Tab>
+</Tabs>
+
+## Combining SSL modules for stubborn apps
+
+Some apps layer multiple pinning implementations — for example, OkHttp-level pinning backed by a native BoringSSL check. When a single module does not break traffic interception, stage modules in this order:
+
+```bash
+medusa> use http_communications/v3_multiple_unpinner
+medusa> use http_communications/ssl_pinning_bypass
+medusa> use http_communications/libssl_ssl_set_custom_verify
+medusa> compile
+```
+
+<Note>
+The `universal_SSL_pinning_bypass`, `v0_multiple_unpinner`, `v2_multiple_unpinner`, and `v3_multiple_unpinner` modules each include the note "Make sure is added on the top of the module list (0 index)." Stage these before any other module in your session.
+</Note>
+
+## Traffic and network logging
+
+Beyond pinning bypass, this category includes passive network instrumentation:
+
+- **`dns_logger`** — prints the hostname argument to every `InetAddress.getAllByName` call, giving you a full picture of the app's DNS activity even when the payloads are encrypted.
+- **`uri_logger`** — hooks `java.net.URI` construction to log raw URIs before any SSL processing occurs.
+- **`intercept_json_objects`** — hooks `JSONObject` to capture structured data exchanged over any transport.
+- **`volley_request`** — intercepts the Volley library's request queue to display request URLs and response bodies.
+- **`okhttp3_retrofit`** — a full request/response interceptor for OkHttp3, logging headers, methods, URLs, and response bodies.

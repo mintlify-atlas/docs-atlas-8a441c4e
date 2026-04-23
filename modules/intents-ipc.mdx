@@ -1,0 +1,123 @@
+---
+title: 'Intents, IPC & Content Provider Modules'
+description: 'Monitor Android intents, broadcasts, pending intents, Binder transactions, Bundle data, and content provider queries in real time.'
+---
+
+Android inter-process communication (IPC) is the backbone of how components communicate within and between apps. Medusa's `intents`, `ipc`, and `content_providers` categories give you complete visibility into this layer — from the intents that start activities and services to the raw Binder parcels that cross process boundaries. Together with Stheno (Medusa's companion server), these modules let you record, replay, and analyse every IPC event during a dynamic analysis session.
+
+## Intent modules
+
+<AccordionGroup>
+  <Accordion title="incoming_intents — monitor incoming intent data">
+    **Name:** `intents/incoming_intents`
+
+    Hooks `android.os.Bundle` getter methods (`getString`, `getByte`, `getBoolean`, `getInt`, etc.) to print every key-value pair read from an intent's extras bundle. This gives you a complete record of the data an activity or service receives when it is started via an intent, including deep link parameters and authentication tokens.
+
+    ```bash
+    medusa> use intents/incoming_intents
+    medusa> compile
+    ```
+  </Accordion>
+
+  <Accordion title="outgoing_intents — monitor intents being sent">
+    **Name:** `intents/outgoing_intents`
+
+    Hooks `android.content.Intent.$init` (all constructor overloads) to capture every intent created by the app. Prints the action string, component name, package, data URI, and extras for each intent before it is dispatched. Useful for discovering undocumented inter-app communication and exported activity entry points.
+  </Accordion>
+
+  <Accordion title="intent_creation_monitor — monitor intent construction">
+    **Name:** `intents/intent_creation_monitor`
+
+    A companion to `outgoing_intents` that focuses specifically on the construction phase. It hooks `Intent.$init` with greater coverage of constructor signatures and prints the action and target component at the moment the object is created, before `putExtra` calls add their data. Use alongside `outgoing_intents` for full lifecycle coverage.
+  </Accordion>
+
+  <Accordion title="broadcasts — intercept sent broadcasts and registered receivers">
+    **Name:** `intents/broadcasts`
+
+    Hooks `android.content.ContextWrapper.sendBroadcast`, `sendOrderedBroadcast`, and `registerReceiver`. Captures broadcast actions, data, and the filter pattern of dynamically registered receivers. Adapts to the API level at runtime to cover both pre- and post-Android 14 receiver registration APIs.
+  </Accordion>
+
+  <Accordion title="pending_intents — monitor pending intent creation">
+    **Name:** `intents/pending_intents`
+
+    Hooks `PendingIntent.getActivity`, `getService`, and `getBroadcast` to print the base intent, request code, and flags for each `PendingIntent` that the app creates. Pending intent misuse is a common vulnerability — this module helps you identify cases where a mutable `PendingIntent` with an implicit base intent is passed to a third-party component.
+  </Accordion>
+</AccordionGroup>
+
+## IPC modules
+
+<AccordionGroup>
+  <Accordion title="binder_tracer — intercept raw Binder transactions">
+    **Name:** `ipc/binder_trace`
+
+    A port of the [binder-trace](https://github.com/foundryzero/binder-trace) tool by FoundryZero. It intercepts the `ioctl` call on `/dev/binder` to capture raw `BC_TRANSACTION` and `BC_REPLY` parcels. Parsed output includes the transaction code, the sending and receiving PIDs, and the parcel data. This is the lowest-level IPC hook available in Medusa and is useful when Java-level intent hooks miss IPC that bypasses the Activity Manager.
+
+    ```bash
+    medusa> use ipc/binder_trace
+    medusa> compile
+    ```
+  </Accordion>
+
+  <Accordion title="bundle_trace_get_methods — hook Bundle getter methods">
+    **Name:** `ipc/bundle_trace_get_methods`
+
+    Hooks all `get*` methods on `android.os.Bundle`, including `getString`, `getInt`, `getBinder`, `getParcelable`, and every other getter. Unlike `incoming_intents` which focuses on intent extras, this module captures Bundle reads from any context — including `Bundle`s passed between fragments, retrieved from `savedInstanceState`, or returned from Binder calls.
+  </Accordion>
+</AccordionGroup>
+
+## Content provider modules
+
+<AccordionGroup>
+  <Accordion title="content_provider_query — monitor provider queries">
+    **Name:** `content_providers/content_provider_query`
+
+    Hooks all overloads of `ContentProvider.query` and `ContentResolver.query` to print the URI, projection columns, selection string, selection arguments, and sort order for every content provider query. Useful for identifying what data an app reads from shared content providers (contacts, call logs, media) and for finding unexported providers that are accessible via custom URIs.
+
+    ```bash
+    medusa> use content_providers/content_provider_query
+    medusa> compile
+    ```
+  </Accordion>
+
+  <Accordion title="file_provider_implementation — hook FileProvider access">
+    **Name:** `content_providers/file_provider_implemetation`
+
+    Hooks the `androidx.core.content.FileProvider` implementation to capture file URIs being shared via the provider. Useful for identifying files exposed to other apps and for detecting insecure file sharing configurations.
+  </Accordion>
+</AccordionGroup>
+
+## Usage example: intent monitoring session
+
+The following session monitors all outgoing intents, broadcasts, and content provider queries from a target app:
+
+```bash
+medusa> use intents/outgoing_intents
+medusa> use intents/broadcasts
+medusa> use content_providers/content_provider_query
+medusa> compile
+```
+
+As you interact with the app, every intent sent, broadcast dispatched, and content provider query executed is printed to the Medusa console with its full parameter set.
+
+## Stheno integration for intent monitoring
+
+Stheno is Medusa's companion HTTP server that enables remote intent delivery and logging. Start it with the `startserver` command at the Medusa prompt:
+
+```bash
+medusa> startserver
+[*] Stheno server listening on http://0.0.0.0:5000
+```
+
+With the server running and intent modules loaded, you can send crafted intents to the target app from any HTTP client. This is particularly useful for testing deep link handlers and exported activities that are normally triggered only by specific external events.
+
+<Note>
+For full Stheno documentation including endpoint reference and intent replay, see the Mango tool reference page.
+</Note>
+
+## Combining IPC modules with other categories
+
+Intent and IPC monitoring pairs naturally with:
+
+- **`webviews/hook_webviews`** — many apps load URLs into WebViews in response to incoming intents; combining the two gives you the intent content and the resulting URL in one session.
+- **`encryption/cipher_2`** — if intent extras contain encrypted payloads, add the cipher module to observe them being decrypted after delivery.
+- **`spyware/spyware_hooks`** — content provider queries are a primary mechanism for spyware to access contacts and call logs; combine for a comprehensive spyware analysis session.

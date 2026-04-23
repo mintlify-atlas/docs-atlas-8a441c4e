@@ -1,0 +1,186 @@
+---
+title: 'iOS Modules: SSL, Jailbreak Bypass & WebViews'
+description: 'Analyse iOS apps with Medusa using modules for SSL unpinning, jailbreak bypass, WKWebView hooks, deep link tracing, and ObjC helpers.'
+---
+
+Medusa supports iOS analysis through a parallel set of modules stored under `modules/ios/`. These modules use `.imed` file extensions and are loaded by `medusa_ios.py` rather than the Android entry point. The iOS modules use Frida's Objective-C runtime (`ObjC.available`, `ObjC.classes`, `Interceptor.attach`) instead of the `Java.perform` pattern used by Android modules. Apart from these runtime differences, the workflow is identical — you stage modules, compile them, and attach to the target app.
+
+## Running Medusa on iOS
+
+```bash
+# Start Medusa for iOS analysis
+python3 medusa_ios.py
+
+# Inside the Medusa prompt:
+medusa> use ssl_pinning/ssl_unpinning_ios13
+medusa> compile
+```
+
+<Note>
+iOS modules require a jailbroken device with Frida installed via Cydia or Sileo. Ensure `frida-server` is running on the device before starting `medusa_ios.py`.
+</Note>
+
+## Module directory structure
+
+```
+modules/ios/
+├── helpers/          # Runtime introspection utilities
+├── root_bypass/      # Jailbreak detection bypass
+├── ssl_pinning/      # SSL/TLS certificate pinning bypass
+├── URIs/             # URL scheme and deep link interception
+└── webviews/         # WKWebView and WebInspector hooks
+```
+
+## helpers/
+
+<AccordionGroup>
+  <Accordion title="nslogs — intercept NSLog output">
+    **Name:** `helpers/nslogs`
+
+    Attaches to `NSLog` and `NSLogv` in the `Foundation` framework using `Interceptor.attach`. Prints every log message the app writes, including format strings (note: `%s`/`%ld`/`%f` interpolation values are not currently printed). Useful as a first-pass hook to capture diagnostic output that the app writes when it encounters errors or processes sensitive data.
+
+    ```bash
+    medusa> use helpers/nslogs
+    medusa> compile
+    ```
+  </Accordion>
+
+  <Accordion title="print_all_classes — dump all Objective-C classes">
+    **Name:** `helpers/print_all_classes`
+
+    Iterates over `ObjC.classes` and prints the name of every Objective-C class loaded in the process. Run this early in an analysis session to understand the app's class hierarchy and identify custom classes worth hooking. Output can be large — pipe the Medusa console output to a file if needed.
+  </Accordion>
+
+  <Accordion title="dump_ios_url_scheme — capture URL scheme opens">
+    **Name:** `helpers/dump_ios_url_scheme`
+
+    Hooks `UIApplication - openURL:` and `UIApplication - openURL:options:completionHandler:` to print every URL the app attempts to open via the iOS URL scheme system. Captures both outgoing deep link dispatches and custom URL scheme calls to other apps.
+  </Accordion>
+
+  <Accordion title="find_customlinks_ios — intercept custom/deep link handling">
+    **Name:** `helpers/custom_links_interceptor`
+
+    Hooks `UIApplication - applicationOpenURL:` to intercept custom URL scheme and universal link handling in apps that use a `SceneDelegate`. Prints the incoming URL at the point it is delivered to the app. Works with Swift apps using the modern `UIScene` lifecycle.
+  </Accordion>
+
+  <Accordion title="spoof_ios_version — spoof the reported iOS version">
+    **Name:** `helpers/spoof_ios_version`
+
+    Hooks `UIDevice.systemVersion` and the underlying `NSProcessInfo.operatingSystemVersion` to return a spoofed iOS version string. Useful when an app gates features or security checks behind a minimum iOS version.
+  </Accordion>
+</AccordionGroup>
+
+## root_bypass/
+
+<AccordionGroup>
+  <Accordion title="root_bypass — bypass jailbreak detection checks">
+    **Name:** `root_bypass/root_bypass`
+
+    Hooks the `NSFileManager.fileExistsAtPath:` and `NSFileManager.fileExistsAtPath:isDirectory:` methods and intercepts file existence checks for common jailbreak indicators:
+
+    - `/Applications/Cydia.app`, `/Applications/blackra1n.app`, `/Applications/FakeCarrier.app`, `/Applications/Icy.app`, `/Applications/RockApp.app`, `/Applications/WinterBoard.app`, `/Applications/SBSettings.app`, `/Applications/MxTube.app`, `/Applications/IntelliScreen.app`
+    - `/bin/bash`, `/usr/sbin/sshd`, `/etc/apt`, `/private/var/lib/apt/`
+
+    Any check against these paths is intercepted and returns `NO` (false), making the device appear non-jailbroken to the app.
+
+    ```bash
+    medusa> use root_bypass/root_bypass
+    medusa> compile
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## ssl_pinning/
+
+<AccordionGroup>
+  <Accordion title="ssl_unpinning_ios13 — bypass SSL pinning on iOS 13+">
+    **Name:** `ssl_unpinning/ssl_unpinning_ios13`
+
+    Hooks `ssl_set_custom_verify` in `libboringssl.dylib` using a `NativeFunction` wrapper. Sets `SSL_VERIFY_NONE` on all SSL contexts, disabling certificate verification globally. The module attempts to ensure `libboringssl.dylib` is initialised before patching, falling back to `Module.load` if it is not already loaded.
+
+    This is the primary SSL unpinning module for iOS 13 and later, which moved TLS handling from `libssl.dylib` to `libboringssl.dylib`.
+
+    ```bash
+    medusa> use ssl_pinning/ssl_unpinning_ios13
+    medusa> compile
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## URIs/
+
+<AccordionGroup>
+  <Accordion title="deeplinks — intercept NSURLComponents parsing">
+    **Name:** `URIs/deeplinks`
+
+    Hooks `NSURLComponents + componentsWithString:`, `NSURLComponents + componentsWithURL:resolvingAgainstBaseURL:`, and `NSURLQueryItem` constructor methods to capture every URL parsed via the Foundation URL components API. Filters out standard HTTP/HTTPS URLs and highlights custom scheme URLs, giving you a focused view of deep link activity.
+
+    ```bash
+    medusa> use URIs/deeplinks
+    medusa> compile
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## webviews/
+
+<AccordionGroup>
+  <Accordion title="webviews — hook WKWebView methods">
+    **Name:** `webviews/hook_webviews`
+
+    Hooks iOS `WKWebView` methods to dump configuration and URL information:
+
+    - **`loadRequest:`** — prints the URL of every page load
+    - **`loadHTMLString:baseURL:`** — captures inline HTML content and base URL
+    - **`evaluateJavaScript:completionHandler:`** — logs injected JavaScript strings
+    - **`configuration.preferences.javaScriptEnabled`** — reports JavaScript state
+    - **`hasOnlySecureContent`** — flags mixed content
+
+    The module also calls a `dumpWebviewSettings` helper that prints a full configuration block for each WebView instance when it loads a URL, including `allowFileAccessFromFileURLs` and `allowUniversalAccessFromFileURLs`.
+  </Accordion>
+
+  <Accordion title="enable_webInspector — enable Safari Web Inspector">
+    **Name:** `webviews/enable_webInspector`
+
+    Enables the Safari Web Inspector for WKWebView content in apps that ship with inspection disabled. Uses `CoreFoundation` and `WebKit` private symbols to set the `WebKitDeveloperExtras` preference. Before running this module, enable Web Inspector in Safari → Settings → Advanced. After compiling, connect the device to a Mac with Safari open to access the full Web Inspector interface.
+
+    ```bash
+    medusa> use webviews/enable_webInspector
+    medusa> compile
+    # Then: Safari → Develop → [your device] → [app WebView]
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## How iOS modules differ from Android modules
+
+| Aspect | Android (`.med`) | iOS (`.imed`) |
+|---|---|---|
+| Entry point | `python3 medusa.py` | `python3 medusa_ios.py` |
+| File extension | `.med` | `.imed` |
+| Frida runtime | `Java.perform(function() { ... })` | `ObjC.available`, `Interceptor.attach` |
+| Class access | `Java.use('com.example.Class')` | `ObjC.classes.ClassName` |
+| Method hooking | `.implementation = function() {}` | `Interceptor.attach(method.implementation, ...)` |
+| Root/JB bypass | `root_detection/` category | `ios/root_bypass/` category |
+
+## Typical iOS analysis session
+
+```bash
+# Start the iOS entry point
+python3 medusa_ios.py
+
+# Bypass jailbreak detection and disable SSL pinning
+medusa> use root_bypass/root_bypass
+medusa> use ssl_pinning/ssl_unpinning_ios13
+
+# Add WebView hooks and deep link interception
+medusa> use webviews/hook_webviews
+medusa> use URIs/deeplinks
+
+# Compile and attach
+medusa> compile
+```
+
+<Tip>
+Use `helpers/print_all_classes` at the start of an unfamiliar iOS app analysis to get a full list of the app's Objective-C classes. This helps you identify custom classes to target with additional hooks before committing to a full session.
+</Tip>

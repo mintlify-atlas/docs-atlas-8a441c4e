@@ -1,0 +1,219 @@
+---
+title: 'Medusa Android: Dynamic Analysis CLI'
+description: 'Interactive Frida-based CLI for dynamic analysis of Android apps. Stage modules, compile a hook script, and instrument any package in seconds.'
+---
+
+Medusa Android is the primary entry point for runtime analysis of Android applications. It wraps Frida's instrumentation engine behind an interactive command loop that lets you select a device, browse and stage from 90+ hook modules, compile them into a single JavaScript agent, and attach to a running or freshly spawned process — all without writing any Frida code by hand.
+
+## Launching Medusa
+
+Run the following command from the root of the Medusa repository:
+
+```bash
+python3 medusa.py
+```
+
+On start, Medusa enumerates all connected Frida-visible devices and prompts you to select one. The prompt updates to show the active device ID once you've chosen.
+
+### CLI arguments
+
+You can pass arguments at launch to skip interactive prompts or run Medusa headlessly:
+
+| Flag | Long form | Description |
+|------|-----------|-------------|
+| `-r` | `--recipe` | Load a previously exported session or recipe file |
+| `--not-interactive` | — | Run without user interaction (requires `-r`, `-t`, `-p`, `-d`, and `-s`) |
+| `-t` | `--time` | Number of seconds to run in non-interactive mode |
+| `-p` | `--package-name` | Package name to instrument (non-interactive mode) |
+| `-d` | `--device` | Device ID to connect to (non-interactive mode) |
+| `-s` | `--save` | Filename to write the output log to |
+
+### Non-interactive mode
+
+Non-interactive mode lets you run a pre-built recipe in a CI pipeline or automated test harness. All five flags are required together:
+
+```bash
+python3 medusa.py \
+  --not-interactive \
+  -r my_recipe.txt \
+  -p com.example.app \
+  -d emulator-5554 \
+  -t 60 \
+  -s output.log
+```
+
+<Warning>
+If you pass `--not-interactive` without all of `-r`, `-p`, `-d`, `-t`, and `-s`, Medusa will print an error and exit.
+</Warning>
+
+## Device selection
+
+When running interactively, `loaddevice` presents a numbered list of all Frida-visible devices — USB devices, emulators, and remote servers. Enter the index of the device you want to use. The prompt updates to reflect your choice:
+
+```
+(emulator-5554) medusa➤
+```
+
+You can call `loaddevice` again at any time to switch devices.
+
+## Interactive workflow
+
+<Steps>
+  <Step title="Select a device">
+    Run `loaddevice` and enter the index of the target device. Medusa loads the list of third-party installed packages automatically.
+  </Step>
+  <Step title="Browse available modules">
+    Use `show all` to list every available module, `show categories` to see module groups, or `show mods <category>` to filter by category.
+  </Step>
+  <Step title="Stage modules">
+    Use `use <module-path>` to add one or more modules to the staging list. Tab completion works on module paths — press Tab after typing a partial path to see matches.
+
+    ```
+    medusa➤ use http_communications/ssl-pinning-bypass
+    medusa➤ use root_detection/
+    ```
+
+    Passing a prefix (e.g., `root_detection/`) stages all modules in that category at once.
+  </Step>
+  <Step title="Compile the agent">
+    Run `compile` to merge all staged modules into a single Frida JavaScript agent file. Use `compile -t 500` to add a 500 ms delay before hooks fire.
+
+    ```
+    medusa➤ compile
+    ```
+  </Step>
+  <Step title="Attach to the target">
+    Run `run` with the appropriate flag to spawn or attach:
+
+    ```
+    medusa➤ run -f com.example.app   # spawn and attach
+    medusa➤ run com.example.app      # attach to running process
+    medusa➤ run -t                   # attach to frontmost app
+    medusa➤ run -p <pid>             # attach by PID
+    ```
+
+    Frida output streams to the console. Type `?` at the in-session prompt for live commands including `r` to hot-reload, `rs` to reset the scratchpad, and `sus` for muted-mode module editing.
+  </Step>
+  <Step title="Export the session">
+    When you're done, run `export <filename>` to save the current module list and scratchpad so you can reload it later with `medusa.py -r <filename>`.
+  </Step>
+</Steps>
+
+## Command reference
+
+<CardGroup cols={2}>
+  <Card title="Module management" icon="boxes-stacked">
+    Commands for browsing, staging, and removing modules.
+  </Card>
+  <Card title="Script lifecycle" icon="code">
+    Commands for compiling the agent and running Frida sessions.
+  </Card>
+  <Card title="Inspection" icon="magnifying-glass">
+    Commands for listing packages, enumerating libraries, and scanning memory.
+  </Card>
+  <Card title="Session persistence" icon="floppy-disk">
+    Commands for exporting and reloading configurations.
+  </Card>
+</CardGroup>
+
+### Module management
+
+| Command | Description |
+|---------|-------------|
+| `use <module>` | Stage a module or all modules matching a prefix |
+| `rem <module>` | Remove one or more staged modules by name or prefix |
+| `reset` | Clear all staged modules and reset the scratchpad |
+| `show all` | List every available module |
+| `show categories` | List all module categories |
+| `show mods` | List currently staged modules |
+| `show mods <category>` | List modules in a specific category |
+| `search <keyword>` | Search available modules by keyword |
+| `info <module>` | Show detailed help for a module |
+| `options <module>` | View and edit configurable variables for a module |
+| `add <path>` | Add a module file that is not yet indexed (temporary) |
+| `reload` | Refresh the module index from disk |
+| `reload -r <file>` | Reload the index and load a saved session |
+
+### Script lifecycle
+
+| Command | Description |
+|---------|-------------|
+| `compile` | Compile staged modules into the Frida agent script |
+| `compile -t <ms>` | Compile with a startup delay in milliseconds |
+| `run <package>` | Attach to a running package |
+| `run -f <package>` | Spawn and attach to a package |
+| `run -t` | Attach to the frontmost foreground application |
+| `run -w <package>` | Wait for the package to start, then attach |
+| `run -n <index>` | Spawn a third-party package by index from `list` |
+| `run -p <pid>` | Attach by process ID |
+| `pad` | Open the scratchpad in your configured editor |
+| `agent` | Open the compiled agent script in your editor |
+
+### Inspection commands
+
+| Command | Description |
+|---------|-------------|
+| `list` | List installed packages (third-party by default) |
+| `list -a` | List all packages (excluding APEX) |
+| `list -s` | List system packages only |
+| `list -3` | List third-party packages only |
+| `list <package>` | Show `dumpsys` info for a specific package |
+| `libs -a <package>` | List all native libraries loaded by a package |
+| `libs -s <package>` | List system libraries only |
+| `libs -j <package>` | List app-specific libraries only |
+| `enumerate <package> <lib.so>` | Enumerate exported functions of a native library |
+| `memops <package> <lib.so>` | Inspect and manipulate memory of a native library |
+| `memmap <package>` | Show process memory map for a package |
+| `memscan -s <package>` | Scan memory for secrets using built-in signatures |
+| `memscan -c2 <package>` | Scan memory for C2 indicators via VirusTotal |
+| `memscan -nt <package> <template>` | Scan using Nuclei templates |
+| `get <package> <class.field>` | Print the current value of a Java field |
+
+### Hooking helpers
+
+| Command | Description |
+|---------|-------------|
+| `hook -f` | Interactive dialog to hook a Java method |
+| `hook -a <class>` | Hook all methods of a Java class |
+| `hook -n` | Interactive dialog to hook a native function |
+| `hook -r` | Reset all manually added hooks |
+| `jtrace <class.method>` | Add a stack-trace hook to the scratchpad |
+| `describe_java_class <class>` | Add class introspection code to the scratchpad |
+| `dexload <path>` | Force the app to load a DEX file |
+| `load <package> <lib.so>` | Force the app to load a native library |
+| `import` | Import a JS snippet from the snippets directory |
+| `redirect` | Redirect an Intent to a different Activity |
+
+### Session persistence
+
+| Command | Description |
+|---------|-------------|
+| `export <filename>` | Save the current module list and scratchpad |
+| `loaddevice` | Re-enumerate devices and select one |
+| `configure` | Edit `default_editor` and `virustotal_api_key` |
+| `c <cmd>` | Run a shell command on the host machine |
+| `cc <cmd>` | Run a command on the device via ADB shell |
+| `clear` | Clear the terminal screen |
+| `exit` | Exit Medusa with optional save prompts |
+
+## Tab completion
+
+Medusa registers tab completions for `use`, `rem`, `info`, `options`, `search`, and `import`. Press Tab after a partial module path to see all matching modules. Because module paths contain `/`, Medusa removes `/` from the readline delimiter set so path completions work correctly.
+
+## In-session commands
+
+Once a Frida session is active, the prompt changes to show `(in-session)`. A reduced command set is available:
+
+| Key | Action |
+|-----|--------|
+| `r` | Reload the agent script if it changed on disk |
+| `rs` | Reset the scratchpad and reload |
+| `e` | Exit the session |
+| `c` | Clear the screen |
+| `i` | Print info about the instrumented application |
+| `sus` | Enter muted mode to add/remove modules without leaving the session |
+| `?` | Print the in-session help message |
+
+<Tip>
+Use `sus` when you want to stage additional modules mid-session. Output is buffered while you work; when you type `con` to resume, Medusa prints everything you missed.
+</Tip>

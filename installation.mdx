@@ -1,0 +1,140 @@
+---
+title: "Installing Medusa: Setup Guide for Android and iOS"
+description: "Install Medusa on Linux or macOS, set up Python dependencies, connect a rooted Android device or jailbroken iOS device, and verify your environment."
+---
+
+Medusa runs on Python 3 and communicates with mobile devices over ADB (Android) or Frida's USB/network transport (iOS). Before you can instrument apps, you need the repository cloned, Python dependencies installed, and a Frida server running on your target device. This page walks you through every step.
+
+## System requirements
+
+| Requirement | Details |
+|-------------|---------|
+| Operating system | Linux or macOS (Windows has limited functionality) |
+| Python | Python 3 |
+| Android device | Rooted physical device or rooted emulator |
+| iOS device | Jailbroken device |
+| ADB | Required for Android; must be on your `PATH` |
+| Frida server | Must be running on the mobile device before launching Medusa |
+
+<Warning>
+  Windows support is limited. For the best experience, use Linux or macOS.
+</Warning>
+
+## Installation
+
+<Steps>
+  <Step title="Clone the repository">
+    Clone Medusa from GitHub and enter the project directory:
+
+    ```bash
+    git clone https://github.com/Ch0pin/medusa.git
+    cd medusa
+    ```
+  </Step>
+
+  <Step title="Install Python dependencies">
+    Medusa depends on `frida`, `frida-tools`, `androguard`, `cmd2`, `requests`, and several other packages listed in `requirements.txt`. Install them using your preferred approach:
+
+    <CodeGroup>
+
+    ```bash pip (global)
+    pip3 install -r requirements.txt
+    ```
+
+    ```bash venv (recommended)
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install -r requirements.txt
+    ```
+
+    </CodeGroup>
+
+    Using a virtual environment keeps Medusa's dependencies isolated from your system Python. If you use the venv approach, remember to activate it with `source .venv/bin/activate` each time you open a new terminal session.
+  </Step>
+
+  <Step title="Verify the installation">
+    Run the help flag to confirm Python can load Medusa without errors:
+
+    ```bash
+    python3 medusa.py --help
+    ```
+
+    You should see Medusa's argument parser output listing available flags (`-r`, `--not-interactive`, `-t`, `-p`, `-d`, `-s`). If you see import errors instead, check that your virtual environment is activated and that `pip install -r requirements.txt` completed without failures.
+  </Step>
+</Steps>
+
+## Known installation issues
+
+### macOS: readline / tab completion
+
+On macOS, you may see this warning at startup:
+
+```
+Readline features including tab completion have been disabled because
+no supported version of readline was found. To resolve this, install
+pyreadline3 on Windows or gnureadline on Linux/Mac.
+```
+
+Tab completion for module paths is one of Medusa's most useful features. Fix it by installing `gnureadline`:
+
+```bash
+pip install gnureadline
+```
+
+If you are on **Python 3.12**, the PyPI release of `gnureadline` may fail to build. Install from a known-good commit instead:
+
+```bash
+pip install git+https://github.com/ludwigschwardt/python-gnureadline.git@8474e5583d4473f96b42745393c3492e2cb49224
+```
+
+### Upgrading from an older Medusa version
+
+If you have an existing Mango database from a previous Medusa version and receive errors after updating, check the [database migration guide](https://github.com/Ch0pin/medusa/blob/master/assets/Documentation/DATABASE_MIGRATIONS.md) for instructions on updating your database schema.
+
+## Docker installation
+
+If you prefer a fully isolated environment, use the provided Dockerfile. The image is based on `python:3` and includes ADB.
+
+<Steps>
+  <Step title="Build the image">
+    Run the following command from the `medusa/` directory:
+
+    ```bash
+    docker build -t medusa:latest ./
+    ```
+  </Step>
+
+  <Step title="Run the container">
+    Start the container with host networking so it can reach your device:
+
+    ```bash
+    docker run --name medusa --net=host --rm -it medusa:latest
+    ```
+  </Step>
+
+  <Step title="Connect your device">
+    Enable ADB over TCP/IP on your physical device or emulator:
+
+    ```bash
+    adb tcpip 5555
+    ```
+
+    Then, from inside the running container, connect to the device by IP:
+
+    ```bash
+    adb connect <device_ip>:5555
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  The Docker container does not include a Frida server binary. You still need to push and start the correct `frida-server` for your device's architecture before running Medusa.
+</Note>
+
+## What's next
+
+Once your environment is set up and your device is connected, head to the quickstart to run your first instrumented session.
+
+<Card title="Quickstart" icon="rocket" href="/quickstart">
+  Connect a device, load a module, and instrument your first app.
+</Card>

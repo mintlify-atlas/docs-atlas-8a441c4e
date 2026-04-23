@@ -1,0 +1,315 @@
+---
+title: 'Troubleshooting Medusa and Mango'
+description: 'Solutions to common setup and runtime problems in Medusa, covering readline errors, Frida connectivity, ADB issues, SSL bypass failures, and more.'
+---
+
+Most problems with Medusa fall into a small number of categories: Python environment issues on macOS, Frida version mismatches, ADB connectivity problems, and common mistakes in the instrumentation workflow. Work through the relevant section below before opening an issue. Each accordion describes the symptom, the cause, and the fix.
+
+<AccordionGroup>
+  <Accordion title="macOS: readline error on startup">
+    **Symptom**
+
+    After installing Medusa on macOS, you see a warning at startup:
+
+    ```
+    Readline features including tab completion have been disabled because
+    no supported version of readline was found. To resolve this, install
+    pyreadline3 on Windows or gnureadline on Linux/Mac.
+    ```
+
+    Tab completion does not work.
+
+    **Cause**
+
+    macOS ships with a `libedit`-based readline that is not compatible with the `readline` module Medusa expects. Python 3.12+ in particular does not bundle a compatible readline on Apple Silicon.
+
+    **Fix**
+
+    Install `gnureadline` for Python 3.11 and earlier:
+
+    ```bash
+    pip install gnureadline
+    ```
+
+    For Python 3.12, install from a specific commit that adds compatibility:
+
+    ```bash
+    pip install git+https://github.com/ludwigschwardt/python-gnureadline.git@8474e5583d4473f96b42745393c3492e2cb49224
+    ```
+
+    Restart Medusa after installing.
+  </Accordion>
+
+  <Accordion title="Mango: database compatibility errors after upgrade">
+    **Symptom**
+
+    After upgrading Medusa from an older version, Mango prints errors when loading an existing `.db` session file — for example, missing columns or unrecognised table names.
+
+    **Cause**
+
+    The Mango database schema has changed between releases. Existing databases created with an older version need to be migrated.
+
+    **Fix**
+
+    Follow the instructions in [`DATABASE_MIGRATIONS.md`](https://github.com/Ch0pin/medusa/blob/master/assets/Documentation/DATABASE_MIGRATIONS.md) in the Medusa repository. The migration guide provides SQL statements to bring your schema up to date without losing existing data.
+
+    <Warning>Always back up your `.db` file before running any migration. Copy it to a safe location before applying schema changes.</Warning>
+  </Accordion>
+
+  <Accordion title="frida-server not found or connection refused">
+    **Symptom**
+
+    Medusa fails when trying to attach or spawn an app. Error messages include:
+
+    ```
+    Failed to spawn: unable to find process with name '...'
+    Unable to connect to remote frida-server
+    ```
+
+    **Cause**
+
+    The frida-server binary is either not running on the device, is the wrong architecture, or its version does not match the Frida Python bindings.
+
+    **Fix**
+
+    1. Confirm the Frida Python version:
+       ```bash
+       python3 -c "import frida; print(frida.__version__)"
+       ```
+    2. Download the matching `frida-server` binary for your device's CPU architecture (ARM64, ARMv7, x86_64) from the [Frida releases page](https://github.com/frida/frida/releases).
+    3. Push the binary and start it as root:
+       ```bash
+       adb push frida-server /data/local/tmp/
+       adb shell chmod +x /data/local/tmp/frida-server
+       adb shell "su -c '/data/local/tmp/frida-server &'"
+       ```
+    4. Verify it is running:
+       ```bash
+       adb shell "ps -A | grep frida"
+       ```
+
+    <Warning>frida-server must run as root (`su`) for full process access. Running as a non-root user silently limits the processes you can attach to.</Warning>
+  </Accordion>
+
+  <Accordion title="ADB device not found">
+    **Symptom**
+
+    Medusa cannot reach the device. `loaddevice` shows only the local device or nothing, or ADB commands fail.
+
+    **Cause**
+
+    USB debugging is disabled, the cable is not authorised, or `adb` cannot see the device.
+
+    **Fix**
+
+    1. Run `adb devices` on the host:
+       ```bash
+       adb devices
+       ```
+       The device should appear as `device`. If it shows `unauthorized`, unlock the device and tap **Allow** on the USB debugging prompt.
+    2. If the list is empty, check the USB cable and try `adb kill-server && adb start-server`.
+    3. Enable **USB debugging** in **Developer options** on the device.
+    4. For wireless ADB (Android 11+), use **Wireless debugging** in Developer options, or run:
+       ```bash
+       adb tcpip 5555
+       adb connect <device-ip>:5555
+       ```
+  </Accordion>
+
+  <Accordion title="App crashes immediately when Frida attaches">
+    **Symptom**
+
+    The target app crashes, freezes, or is killed by the system as soon as you run `run` in Medusa.
+
+    **Cause**
+
+    Some apps implement anti-debugging checks that detect Frida's ptrace attachment or frida-server's memory modifications.
+
+    **Fix**
+
+    - Try **spawn mode** (`run -f com.example.app`) instead of attach mode. Spawn starts the app fresh under Frida's control before the app has a chance to run anti-debug checks.
+    - Stage the `anti_debug/` category modules before attaching — they hook common detection APIs.
+    - Check the in-session console for JavaScript errors. A hook targeting the wrong method signature can raise an uncaught exception that crashes the app. Fix the signature and recompile.
+    - Try using `--fallback` with the `run` command to use the subprocess-based Frida CLI rather than the Python API.
+  </Accordion>
+
+  <Accordion title="SSL pinning bypass not working">
+    **Symptom**
+
+    You have staged an SSL pinning bypass module and run it, but HTTPS traffic still does not appear in your proxy tool.
+
+    **Cause**
+
+    There are many SSL pinning implementations — custom `TrustManager`, `OkHttp` certificate pinner, Android native `SSL_CTX`, and others. A single bypass module may not cover all of them.
+
+    **Fix**
+
+    Try each of the available SSL bypass modules in the `http_communications/` category:
+
+    ```
+    medusa➤ show mods http_communications
+    ```
+
+    Stage multiple modules for broader coverage:
+
+    ```
+    medusa➤ use http_communications/ssl_pinning_bypass
+    medusa➤ use http_communications/okhttp3_pinning_bypass
+    medusa➤ use http_communications/ssl_kill_switch2
+    ```
+
+    The Medusa repository ships bypass modules targeting different Frida API levels (v0/v2/v3 unpinners). If one does not work, try the others in the same category.
+
+    <Tip>Use `run -f com.example.app` (spawn mode) so the bypass hooks are in place before the app initialises its network stack.</Tip>
+  </Accordion>
+
+  <Accordion title="Non-interactive mode exits with 'Insufficient parameters'">
+    **Symptom**
+
+    When running Medusa with `--not-interactive`, it prints:
+
+    ```
+    Insufficient parameters for not interactive mode. Exiting...
+    ```
+
+    **Cause**
+
+    Non-interactive mode requires all five parameters to be present. Any missing flag causes an immediate exit.
+
+    **Fix**
+
+    Supply all required flags:
+
+    ```bash
+    python3 medusa.py \
+      --not-interactive \
+      -r <recipe-file> \
+      -t <seconds> \
+      -p <package.name> \
+      -d <device-id> \
+      -s <output-log-file>
+    ```
+
+    | Flag | Required | Description |
+    |------|----------|-------------|
+    | `--not-interactive` | Yes | Enable non-interactive mode. |
+    | `-r <file>` | Yes | Recipe file to load. |
+    | `-t <N>` | Yes | Run time in seconds. |
+    | `-p <package>` | Yes | Target package name. |
+    | `-d <device>` | Yes | Device USB serial or IP:port. |
+    | `-s <file>` | Yes | Output log filename. |
+
+    <Note>If you pass `--not-interactive` together with `-r` but omit the other flags, Medusa silently ignores the `-r` flag in interactive mode — make sure all five are present.</Note>
+  </Accordion>
+
+  <Accordion title="Docker: ADB cannot connect to the device">
+    **Symptom**
+
+    Inside the Medusa Docker container, `adb devices` is empty or `adb connect` times out.
+
+    **Cause**
+
+    The container is isolated from the host network, so it cannot reach the device over USB or the local network unless you use `--net=host`.
+
+    **Fix**
+
+    1. Run the container with host networking:
+       ```bash
+       docker run --name medusa --net=host --rm -it medusa:latest
+       ```
+    2. Enable ADB over TCP/IP on the device **before** starting the container:
+       ```bash
+       adb tcpip 5555
+       ```
+    3. From inside the container, connect using the device's IP address:
+       ```bash
+       adb connect <device-ip>:5555
+       ```
+    4. Verify connectivity:
+       ```bash
+       adb devices
+       ```
+
+    <Note>Find your device's IP address in **Settings → About phone → Status → IP address**, or by running `adb shell ip route` from the host before starting the container.</Note>
+  </Accordion>
+
+  <Accordion title="Module options not applying after compile">
+    **Symptom**
+
+    You set options with `options <module>`, ran `compile`, but the module still behaves as if the defaults are in effect.
+
+    **Cause**
+
+    The most common cause is running `compile` before setting options, or forgetting to run `compile` at all after changing them. Another cause is modifying options after the session has already started — the running script is not updated until you reload it.
+
+    **Fix**
+
+    Follow this order:
+
+    <Steps>
+      <Step title="Stage the module">
+        ```
+        medusa➤ use <module-name>
+        ```
+      </Step>
+      <Step title="Set options">
+        ```
+        medusa➤ options <module-name>
+        ```
+        Select each variable and enter the desired value.
+      </Step>
+      <Step title="Compile">
+        ```
+        medusa➤ compile
+        ```
+        You must compile *after* setting options to write updated values into the agent script.
+      </Step>
+      <Step title="Run or reload">
+        If the session is already running, type `r` at the in-session prompt to reload the updated script.
+      </Step>
+    </Steps>
+  </Accordion>
+
+  <Accordion title="Permission errors when running frida-server">
+    **Symptom**
+
+    frida-server exits immediately or prints permission-denied errors. You cannot attach to system processes.
+
+    **Cause**
+
+    frida-server is running as a non-root user, or the binary does not have execute permissions.
+
+    **Fix**
+
+    Ensure frida-server has execute permissions and is started as root:
+
+    ```bash
+    adb shell chmod +x /data/local/tmp/frida-server
+    adb shell "su -c '/data/local/tmp/frida-server &'"
+    ```
+
+    On emulators, you can use `adb root` to restart ADB as root, then start frida-server directly:
+
+    ```bash
+    adb root
+    adb shell /data/local/tmp/frida-server &
+    ```
+
+    On physical rooted devices with Magisk, run frida-server through `su`:
+
+    ```bash
+    adb shell "su -c 'nohup /data/local/tmp/frida-server > /dev/null 2>&1 &'"
+    ```
+
+    <Warning>Do not run frida-server on production devices or devices containing personal data. Root access gives frida-server full read/write access to all app processes.</Warning>
+  </Accordion>
+</AccordionGroup>
+
+## Getting further help
+
+If none of the above resolves your issue:
+
+- Run `medusa➤ help <command>` to read the built-in docstring for the command you are using.
+- Check the [Medusa wiki](https://github.com/Ch0pin/medusa/wiki) for extended guides and examples.
+- Search [existing issues](https://github.com/Ch0pin/medusa/issues) on GitHub before opening a new one.
+- When reporting a bug, include your OS, Python version (`python3 --version`), Frida version (`python3 -c "import frida; print(frida.__version__)"`), and the full error output.

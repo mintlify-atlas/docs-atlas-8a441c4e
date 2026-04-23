@@ -1,0 +1,184 @@
+---
+title: 'Mango: Static Analysis and Device Automation'
+description: "Mango is the Medusa companion CLI for APK static analysis, manifest parsing, attack-surface enumeration, and device automation with SQLite session persistence."
+---
+
+Mango is Medusa's static-analysis companion. While Medusa instruments running apps, Mango handles everything that happens before and around that — pulling APKs from a device, parsing their manifests, mapping exported components and deep links, patching APKs to set the debuggable flag, managing proxy settings, and keeping all results in a reusable SQLite session database. You can start a new session or continue one you created earlier.
+
+## Prerequisites
+
+Mango checks for the following CLI tools at startup and warns you if any are missing:
+
+| Tool | Purpose |
+|------|---------|
+| `adb` | Device communication, APK extraction, shell commands |
+| `jdb` | Java Debug Wire Protocol sessions (for `jdwp` command) |
+| `zipalign` | APK alignment required before re-signing |
+| `apksigner` | Re-signing patched APKs |
+| `trufflehog` | Secret scanning in extracted APK content |
+
+<Note>
+Mango continues to start even if some tools are missing, but commands that depend on those tools will not work. Install missing tools for your platform before running operations that require them.
+</Note>
+
+## Launching Mango
+
+<Tabs>
+  <Tab title="Interactive menu">
+    Run Mango without arguments to get an interactive menu where you choose to start a new session or load an existing one:
+
+    ```bash
+    python3 mango.py
+    ```
+
+    The menu presents three options:
+
+    1. **Start a new session** — prompts for a session name and creates a fresh SQLite database
+    2. **Continue an existing session** — prompts for the full path to an existing `.db` session file
+    3. **Exit**
+  </Tab>
+  <Tab title="Direct session path">
+    Pass a session file path directly to bypass the menu and open that session immediately:
+
+    ```bash
+    python3 mango.py my_analysis.db
+    ```
+
+    If the file already exists, Mango opens it as a continuing session. If it does not exist, Mango exits with an error.
+
+    ```bash
+    # Show usage help
+    python3 mango.py -h
+    ```
+  </Tab>
+</Tabs>
+
+## Database and session system
+
+Every Mango session is backed by a SQLite database. The database stores:
+
+- Imported APK metadata (package name, version, SHA-256 hash, manifest data)
+- Extracted components: activities, services, receivers, providers, intent filters, deep links
+- Exposure analysis results (exported components, attack surface)
+- Notes and query history
+
+You can run raw SQL against the database at any time using `query`, and inspect its schema with `show database`. Session files are portable — copy the `.db` file to share an analysis with a colleague.
+
+## Core workflow
+
+<Steps>
+  <Step title="Select a device">
+    Run `loaddevice` to enumerate connected ADB devices and select one. Mango uses this device for all subsequent `pull`, `install`, `logcat`, and proxy commands.
+
+    ```
+    mango➤ loaddevice
+    ```
+  </Step>
+  <Step title="Pull an APK from the device">
+    Use `pull` to extract an installed APK from the connected device. Tab completion lists available packages. The APK is saved as `base.apk` in the current working directory.
+
+    ```
+    mango➤ pull com.example.app
+    ```
+  </Step>
+  <Step title="Import the APK for analysis">
+    Use `import` to parse an APK file, extract its manifest and components, and persist everything to the session database.
+
+    ```
+    mango➤ import /path/to/base.apk
+    ```
+
+    After importing, use `load` to make the app the active subject for `show` and other inspection commands.
+  </Step>
+  <Step title="Explore the attack surface">
+    With an app loaded, use `show` to inspect its components:
+
+    ```
+    mango➤ show exposure        # exported activities, services, deeplinks
+    mango➤ show manifest        # full AndroidManifest.xml dump
+    mango➤ show manifest_entry  # interactive component browser
+    mango➤ show info            # app name, version, paths
+    ```
+
+    Add `-e` to any `show manifest_entry` call to filter to exported components only.
+  </Step>
+  <Step title="Patch and re-sign for debugging (optional)">
+    If you need to attach a Java debugger, use `patch` to set `android:debuggable="true"` in the manifest, re-align with `zipalign`, and re-sign with `apksigner`. The output is saved as `debuggable_aligned_signed.apk`.
+
+    ```
+    mango➤ patch /path/to/base.apk
+    ```
+  </Step>
+</Steps>
+
+## Command reference
+
+### Device and app management
+
+| Command | Description |
+|---------|-------------|
+| `loaddevice` | Show available ADB devices and select one |
+| `pull <package>` | Extract an APK from the device and save as `base.apk` |
+| `install <path>` | Install an APK file to the connected device |
+| `installagent` | Install the Medusa agent APK to the device |
+| `uninstall <package>` | Uninstall an app from the device |
+| `kill <package>` | Kill a running app on the device |
+| `spawn <package>` | Start an app on the device |
+
+### Static analysis
+
+| Command | Description |
+|---------|-------------|
+| `import <path>` | Import an APK into the session database for analysis |
+| `load <package>` | Load a previously imported app as the active subject |
+| `patch <path>` | Patch `android:debuggable` to `true`, re-align, and re-sign |
+| `show applications` | List imported apps and switch between them |
+| `show database` | Print the schema of the session SQLite database |
+| `show exposure` | Print exported components and deep links (attack surface) |
+| `show info` | Print name, version, paths, and identifiers |
+| `show manifest` | Print the full `AndroidManifest.xml` |
+| `show manifest_entry` | Browse manifest entries interactively |
+| `show manifest_entry -e` | Show only exported manifest entries |
+| `search <string>` | Search extracted strings and components |
+| `query <SQL>` | Run a raw SQL query against the session database |
+| `session <path>` | Switch to a different Mango session database file |
+
+### Runtime interaction
+
+| Command | Description |
+|---------|-------------|
+| `start <activity>` | Send an intent to start an activity (tab-completes activity names) |
+| `startsrv <service>` | Send an intent to start a service |
+| `stopsrv <service>` | Send an intent to stop a service |
+| `deeplink <url>` | Send an intent for the given deep link URL |
+| `deeplink <url> --poc` | Generate an HTML proof-of-concept page for the deep link |
+| `jdwp <package>` | Open a `jdb` debugging session (app must have `debuggable=true`) |
+| `trace -j <method>` | Trace Java method calls via `frida-trace` |
+| `trace -n <function>` | Trace native function calls via `frida-trace` |
+| `trace -a <class>` | Trace all methods of a class via `frida-trace` |
+
+### Device utilities
+
+| Command | Description |
+|---------|-------------|
+| `proxy get` | Show the current proxy settings on the device |
+| `proxy set <ip:port>` | Set the device proxy |
+| `proxy set <ip:port> -t` | Set a transparent proxy (requires ADB root) |
+| `proxy reset` | Remove the proxy configuration |
+| `installBurpCert` | Install a Burp Suite CA certificate on the device |
+| `screencap -o <file.png>` | Capture a screenshot and save it to the current directory |
+| `logcat <package>` | Stream ADB logcat filtered to a package's PID |
+| `jlog` | Stream Java crash logs (`adb logcat -s AndroidRuntime`) |
+| `notify <title> <body>` | Send a notification to the device (requires Medusa agent) |
+| `adb` | Open an interactive ADB prompt |
+| `box` | Open a BusyBox interactive shell on the device |
+| `cc <cmd>` | Run a command on the device via ADB shell |
+| `c <cmd>` | Run a shell command on the host machine |
+
+<Tip>
+Use `show exposure` immediately after `import` to get a quick picture of an app's attack surface before diving into dynamic analysis with Medusa. Exported activities, services, content providers, and registered deep links are all listed in one view.
+</Tip>
+
+<Warning>
+The `patch` command requires `zipalign` and `apksigner` to be installed and on your `PATH`. It replaces the original app signature, so the patched APK will not install on a device that enforces signature verification without first uninstalling the original.
+</Warning>

@@ -1,0 +1,83 @@
+---
+title: "Introduction to Medusa: Frida-Based Mobile Analysis"
+description: "Medusa is a modular Frida-based CLI framework for dynamic analysis of Android and iOS apps — 90+ modules for penetration testers and malware analysts."
+---
+
+Medusa is an open-source, modular automation framework built on top of [Frida](https://frida.re) that gives you interactive, scriptable runtime instrumentation of Android and iOS applications. Instead of writing and managing individual Frida scripts for each engagement, you pick from 90+ pre-built modules, compose them into a single compiled agent, and inject it into a running process — all from one interactive CLI session.
+
+## What Medusa is
+
+Medusa is a Frida-based dynamic instrumentation framework that abstracts away the repetitive work of mobile security testing. You describe *what* you want to observe or modify at runtime — SSL handshakes, memory regions, Java method calls, native libraries, intent traffic — and Medusa handles assembling and injecting the corresponding Frida agent into your target process.
+
+The project targets two platforms through separate entry points:
+
+- **`medusa.py`** — Android analysis against rooted devices and emulators via ADB
+- **`medusa_ios.py`** — iOS analysis against jailbroken devices connected over USB or network
+
+Both share the same interactive CLI, the same module system, and the same compile-then-inject workflow.
+
+## Key use cases
+
+**Penetration testing** — Load SSL pinning bypass modules, root/jailbreak detection bypasses, or anti-debugging hooks to break through app protections quickly. Medusa ships modules for OkHttp3, Flutter, BoringSSL, RootBeer, and dozens of other libraries and frameworks.
+
+**Malware analysis** — Monitor contact exfiltration, microphone and camera access, location tracking, clipboard reads, SMS fraud APIs, and file upload calls simultaneously. Modules designed for spyware analysis let you confirm or rule out malicious behaviors without manually reverse-engineering each sample.
+
+**Reverse engineering** — Trace Java and native method calls, enumerate loaded libraries, inspect memory regions, and dump crypto material at runtime. The interactive scratchpad lets you append custom Frida hooks alongside standard modules without leaving the CLI.
+
+## Architecture overview
+
+Medusa's architecture has three main layers that work together:
+
+1. **Modules** — Individual `.med` (Android) or `.imed` (iOS) files containing Frida JavaScript snippets with metadata. Each module is self-contained and targets a specific API, library, or behavior. You browse them with `show all`, add them with `use <path>`, and they stack.
+
+2. **Frida agent compiler** — When you run `compile`, Medusa concatenates your selected modules into a single JavaScript agent file (`agent.js` / `agent_ios.js`). This agent is what gets injected into the target process.
+
+3. **Interactive CLI** — Built on [cmd2](https://cmd2.readthedocs.io), the CLI manages device connections via ADB or Frida's USB/network transport, enumerates installed packages, handles module selection with tab completion, and controls the lifecycle of the Frida session (attach, detach, reload).
+
+```
+  You (CLI)
+     │
+     ▼
+ medusa.py / medusa_ios.py
+     │
+     ├── ModuleManager  (loads, stacks .med/.imed files)
+     │
+     ├── compile()      (assembles agent.js from modules)
+     │
+     └── frida.attach() (injects agent into target process)
+                │
+                ▼
+         Target app process
+         (hooks fire at runtime)
+```
+
+## Companion tools
+
+Medusa ships with two companion tools that extend its capabilities:
+
+**Mango** is the static analysis companion CLI. Run `python3 mango.py <database-name>` to create a persistent database for an engagement. Mango can pull APKs from connected devices, parse `AndroidManifest.xml`, enumerate exported components and attack surfaces, and automate device/proxy setup. It pairs naturally with Medusa: use Mango to understand the app's structure, then use Medusa to instrument the specific paths you identified.
+
+**MCP server** (`medusa_android_mcp.py`) exposes Medusa's capabilities over the [Model Context Protocol](https://modelcontextprotocol.io), letting AI tools like Claude drive Android analysis sessions programmatically. It is optional and runs separately from the standard CLI workflow.
+
+**Stheno** is a subproject focused on Android intent monitoring. When you load the `intents/start_activity` module in Medusa and start the socket server (`startserver`), Stheno connects to that server and provides a visual interface for watching inter-process intent traffic in real time.
+
+## Project details
+
+| Detail | Value |
+|--------|-------|
+| License | GPL-3.0 |
+| GitHub stars | 2,242 |
+| Module count | 90+ |
+| Platforms | Android, iOS |
+| Underlying engine | Frida |
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Medusa on Linux or macOS, set up Python dependencies, and connect your device.
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Go from a fresh install to your first instrumented app in a few minutes.
+  </Card>
+</CardGroup>

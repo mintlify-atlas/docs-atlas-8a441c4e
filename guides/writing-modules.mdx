@@ -1,0 +1,183 @@
+---
+title: 'Writing your own Medusa modules'
+description: 'Create .med module files from scratch: define Name, Help, and Code fields, add configurable Options, then load and test your hook in a live Medusa session.'
+---
+
+Every Medusa module is a single `.med` file: a JSON document that bundles a module's name, help text, configurable options, and the raw Frida JavaScript that gets injected into the target process. Once you understand that structure, you can turn any Frida snippet into a reusable, shareable module that slots into the same `use` / `compile` / `run` workflow as the 90+ modules that ship with the project.
+
+## The .med file format
+
+Medusa's module loader (`libraries/modules.py`) parses `.med` files with `json.loads(..., strict=False)`, which means embedded newlines in string values are legal. The five recognized fields are:
+
+| Field | Required | Description |
+|---|---|---|
+| `Name` | Yes | Slash-separated path used to reference the module (e.g. `category/module-name`). |
+| `Description` | Yes | One-line summary shown in `show all` output. |
+| `Help` | Yes | Longer help text or URL shown by `info <module>`. |
+| `Code` | Yes | The Frida JavaScript that will be injected into the target process. |
+| `Options` | No | Array of configurable parameters (see below). |
+
+A minimal, valid `.med` file looks like this:
+
+```json my_module.med
+{
+    "Name": "category/my-module",
+    "Description": "Short description shown in module listings.",
+    "Help": "Longer help text, a URL, or usage notes.",
+    "Code": "
+{
+    Java.perform(function () {
+        console.log('[+] my-module loaded');
+        // your Frida JS here
+    });
+}
+    "
+}
+```
+
+<Note>
+The `Code` value is a raw JavaScript string. Medusa concatenates the `Code` fields from every staged module and injects the result as a single Frida script, so your code runs in the same JS context as every other active module.
+</Note>
+
+## Step-by-step: creating a module
+
+<Steps>
+  <Step title="Create the .med file">
+    Pick a category that matches your module's purpose and create the file inside the appropriate subdirectory under `modules/`, or in a directory of your own.
+
+    ```bash
+    touch modules/my_category/log_toast.med
+    ```
+
+    Category names become the first segment of the `Name` field and appear in `show categories` output.
+  </Step>
+
+  <Step title="Define Name, Description, and Help">
+    Open the file and add the JSON skeleton. Use a slash-separated `Name` that mirrors the directory path — Medusa's tab-completion is driven by this field.
+
+    ```json modules/my_category/log_toast.med
+    {
+        "Name": "my_category/log-toast",
+        "Description": "Intercepts Toast messages shown by the application.",
+        "Help": "Hooks android.widget.Toast.show() and logs the message text to the console."
+    }
+    ```
+  </Step>
+
+  <Step title="Write the Frida JS in the Code field">
+    Add a `Code` key whose value is the JavaScript you want injected. Wrap everything in a block (`{ ... }`) so your variables stay scoped and do not collide with other modules.
+
+    ```json modules/my_category/log_toast.med
+    {
+        "Name": "my_category/log-toast",
+        "Description": "Intercepts Toast messages shown by the application.",
+        "Help": "Hooks android.widget.Toast.show() and logs the message text to the console.",
+        "Code": "
+    {
+        Java.perform(function () {
+            var Toast = Java.use('android.widget.Toast');
+            Toast.show.implementation = function () {
+                var msg = this.getText();
+                console.log('[Toast] ' + msg);
+                this.show();
+            };
+            console.log('[+] Toast hook active');
+        });
+    }
+        "
+    }
+    ```
+  </Step>
+
+  <Step title="Add Options if needed">
+    Options let users configure module behaviour at runtime without editing the file. Each entry in the `Options` array is an object with `name`, `help`, `type`, and `value` keys.
+
+    Supported types are `boolean`, `integer`, and `string`. The `value` field sets the default.
+
+    ```json
+    "Options": [
+        {
+            "name": "verbose",
+            "help": "Set to 'true' to print full stack traces alongside each intercepted Toast.",
+            "type": "boolean",
+            "value": "false"
+        }
+    ]
+    ```
+
+    Inside your `Code`, reference the option value through a placeholder token that matches the `name`. Medusa substitutes the current value before injection.
+
+    <Tip>
+    Look at `modules/root_detection/anti_root.med` for a real example: it exposes a `mode` option (`verbose` / `concise`) that controls how much output the script produces.
+    </Tip>
+  </Step>
+
+  <Step title="Load your module and test it">
+    You do not need to restart Medusa. Use `add` with the path to your file:
+
+    ```
+    medusa> add /absolute/path/to/modules/my_category/log_toast.med
+    ```
+
+    Or, if you placed the file inside Medusa's own `modules/` tree and reloaded:
+
+    ```
+    medusa> reload
+    medusa> use my_category/log-toast
+    ```
+
+    Then compile and run against a target package:
+
+    ```
+    medusa> compile
+    medusa> run -f com.example.app
+    ```
+  </Step>
+</Steps>
+
+## How Options work
+
+When a module declares an `Options` array, Medusa stores the option values alongside the module object. Users can inspect and change them with the `set` command before calling `compile`:
+
+```
+medusa> info root_detection/universal_root_detection_bypass
+medusa> set mode concise
+medusa> compile
+```
+
+Each option's `value` field is the default that ships with the module. If you do not change it, the default is used. Option names are case-sensitive and must match exactly between the `Options` array and any references in your `Code`.
+
+## A complete example
+
+Here is a stripped-down version of the real `encryption/cipher_1.med` module structure, showing all five fields together:
+
+```json encryption/cipher_1.med (abridged)
+{
+    "Name": "encryption/cipher_1",
+    "Description": "Monitors application's encryption/decryption procedures",
+    "Help": "https://github.com/dpnishant/appmon/blob/master/scripts/Android/Crypto/Cipher.js",
+    "Code": "
+{
+    console.log('--- Encryption/Decryption monitoring ---');
+    var Cipher = Java.use('javax.crypto.Cipher');
+
+    if (Cipher.getInstance) {
+        Cipher.getInstance.overloads[0].implementation = function (transformation) {
+            console.log('Cipher.getInstance: ' + transformation);
+            return this.getInstance.overloads[0].apply(this, arguments);
+        };
+    }
+}
+    "
+}
+```
+
+## Prototyping with pad
+
+Before formalizing a hook into a `.med` file, use the `pad` command to open the scratchpad in your `$EDITOR`. The scratchpad is a special module whose code is always appended last — it is the ideal place to draft and iterate on new Frida JavaScript live, without creating any files.
+
+```
+medusa> pad
+```
+
+Once your code works, cut it into a new `.med` file and save it to the `modules/` directory for permanent reuse. You can also use `import <snippet-name>` to pull a snippet from the `snippets/` directory into the scratchpad as a starting point — see [Snippets](/guides/snippets) for the full list.

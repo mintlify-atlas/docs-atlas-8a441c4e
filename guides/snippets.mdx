@@ -1,0 +1,357 @@
+---
+title: 'Using and extending the snippet library'
+description: 'Import ready-made Frida JS templates into the scratchpad, combine them with custom code, and add your own snippets to the library for reuse across sessions.'
+---
+
+Snippets are focused, single-purpose Frida JavaScript files that live in Medusa's `snippets/` directory. Unlike modules, they carry no metadata — no `Name`, no `Options`, no `Description` — they are plain `.js` files you pull into the scratchpad as raw source. Think of them as building blocks: patterns for hooking native functions, intercepting dynamic library loads, or inspecting data structures that you would otherwise have to look up and retype every time.
+
+## Importing a snippet
+
+Use the `import` command followed by the snippet name (without the `.js` extension). Tab-completion works here, so pressing `Tab` after `import ` lists all available snippets:
+
+```
+medusa> import NativeFunction
+medusa> import dlOpen
+```
+
+Each import appends the snippet's content to the scratchpad. After importing, open the scratchpad with `pad` to review and adapt the code to your target before running `compile`:
+
+```
+medusa> pad
+medusa> compile
+medusa> run -f com.example.app
+```
+
+You can also preview a snippet in the terminal without importing it:
+
+```
+medusa> snippet NativeStackPrint
+```
+
+## Available snippets
+
+<AccordionGroup>
+  <Accordion title="className.js — get the name of a Java class at runtime">
+    Resolves the runtime class name of any Java object. Useful when you have a reference to an object but need to find the string to pass to `Java.use()`.
+
+    ```javascript className.js
+    var clz = Java.use("java.lang.Class");
+    var clz_name = clz.getName.call(obj.getClass());
+    ```
+  </Accordion>
+
+  <Accordion title="dlOpen.js — hook dynamic library loading">
+    Attaches to both `dlopen` and `android_dlopen_ext` so you can execute arbitrary code the moment a specific `.so` file is loaded into the process. Fill in `dlopentodo()` with your own logic.
+
+    ```javascript dlOpen.js
+    var dlopen = Module.findExportByName(null, "dlopen");
+    if (dlopen != null) {
+        Interceptor.attach(dlopen, {
+            onEnter: function (args) {
+                var soName = args[0].readCString();
+                if (soName.indexOf("libc.so") != -1) {
+                    this.hook = true;
+                }
+            },
+            onLeave: function (retval) {
+                if (this.hook) {
+                    dlopentodo();
+                }
+            }
+        });
+    }
+
+    var android_dlopen_ext = Module.findExportByName(null, "android_dlopen_ext");
+    if (android_dlopen_ext != null) {
+        Interceptor.attach(android_dlopen_ext, {
+            onEnter: function (args) {
+                var soName = args[0].readCString();
+                if (soName.indexOf("libc.so") != -1) {
+                    this.hook = true;
+                }
+            },
+            onLeave: function (retval) {
+                if (this.hook) {
+                    dlopentodo();
+                }
+            }
+        });
+    }
+
+    function dlopentodo() {
+        // todo ...
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="dynamicPatch.js — patch memory after a library loads">
+    Intercepts `do_dlopen` and `call_constructor` in the linker so you can write bytes into the library's address space the moment its constructors finish running. Edit `target_lib_name` and the byte array at the bottom to match your target.
+
+    ```javascript dynamicPatch.js
+    Java.perform(function () {
+        let base;
+        let do_dlopen = null;
+        let call_ctor = null;
+        const target_lib_name = 'libcleanplayer.so';
+
+        Process.findModuleByName('linker64').enumerateSymbols().forEach(sym => {
+            if (sym.name.indexOf('do_dlopen') >= 0)       { do_dlopen = sym.address; }
+            else if (sym.name.indexOf('call_constructor') >= 0) { call_ctor = sym.address; }
+        });
+
+        Interceptor.attach(do_dlopen, function (args) {
+            if (args[0].readUtf8String().indexOf(target_lib_name) >= 0) {
+                Interceptor.attach(call_ctor, function () {
+                    const module = Process.findModuleByName(target_lib_name);
+                    base = module.base;
+                    console.log('loading', target_lib_name, '- base @', base);
+                    // DoStuff
+                });
+            }
+        });
+
+        var p_foo = Module.findBaseAddress("libcleanplayer.so");
+        if (!p_foo) { console.log("Could not find module...."); return 0; }
+
+        var address = p_foo.add(3518);
+        Memory.protect(address, 0x5, "rwx");
+        Memory.writeByteArray(ptr(address), [0x20, 0x00, 0x00]);
+        console.log('Write op finished');
+    });
+    ```
+  </Accordion>
+
+  <Accordion title="hashMap.js — iterate over HashMap and Set entries">
+    Dumps keys and values from `java.util.HashMap`, `java.util.concurrent.ConcurrentHashMap`, and any `java.util.Set` at runtime.
+
+    ```javascript hashMap.js
+    var hashMap = Java.use('java.util.HashMap');
+    var hashMapNode = Java.use('java.util.HashMap$Node');
+    var iterator = hashMap.entrySet().iterator();
+    while (iterator.hasNext()) {
+        var entry = Java.cast(iterator.next(), hashMapNode);
+        console.log(entry.getKey());
+        console.log(entry.getValue());
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="LoadDex.js — load a DEX file into the process">
+    Opens a DEX file from disk and loads it into the running process so you can access its classes via `Java.use()`. Useful for injecting helper code alongside a target app.
+
+    ```javascript LoadDex.js
+    Java.openClassFile("/data/local/tmp/helper.dex").load();
+    var gson = Java.use("com.google.gson.Gson").$new();
+    ```
+
+    <Note>Push the DEX file to the device first: `adb push helper.dex /data/local/tmp/`</Note>
+  </Accordion>
+
+  <Accordion title="NativeFunction.js — call, replace, or intercept a native function">
+    Three patterns in one file: actively invoke a native function, replace it entirely with a `NativeCallback`, or attach an `Interceptor`. Replace `libil2cpp.so` and the hex offsets with your target library and addresses.
+
+    ```javascript NativeFunction.js
+    var soAddr = Module.findBaseAddress("libil2cpp.so");
+
+    // Actively call the function
+    new NativeFunction(soAddr.add(0x4c33b0), "void", ['pointer'])(Java.vm.tryGetEnv());
+
+    // Replace the function entirely
+    Interceptor.replace(
+        new NativeFunction(soAddr.add(0x58F0F4), 'void', ['pointer']),
+        new NativeCallback(function (arg) {
+            console.log("called from:\n" +
+                Thread.backtrace(this.context, Backtracer.FUZZY)
+                    .map(DebugSymbol.fromAddress).join("\n"));
+        }, 'void', ['pointer'])
+    );
+
+    // Intercept with onEnter / onLeave
+    Interceptor.attach(soAddr.add(0xb7a93c), {
+        onEnter: function (arg) { console.log("called 0xb7a93c"); },
+        onLeave: function (retval) { console.warn(retval); }
+    });
+    ```
+  </Accordion>
+
+  <Accordion title="NativeStackPrint.js — print the native call stack">
+    Attaches to a native function and prints an accurate backtrace on every call. Replace the library name and offset with your target.
+
+    ```javascript NativeStackPrint.js
+    var func = Module.findBaseAddress("libil2cpp.so").add(0x56FCA8);
+    Interceptor.attach(func, {
+        onEnter: function (args) {
+            console.log("called from:\n" +
+                Thread.backtrace(this.context, Backtracer.ACCURATE)
+                    .map(DebugSymbol.fromAddress).join("\n"));
+        },
+        onLeave: function (retval) {}
+    });
+    ```
+  </Accordion>
+
+  <Accordion title="redirect_intent.js — redirect an Android Intent">
+    Hooks `Activity.startActivity()` and rewrites the destination component of a specific Intent before it is dispatched. Replace `DESTINATION`, `NEW_D_ESTINATION_PACKAGE`, and `NEW_DESTINAT_ION_ACTIVITY` with real class names.
+
+    ```javascript redirect_intent.js
+    var activity_class = Java.use('android.app.Activity');
+    activity_class.startActivity
+        .overload('android.content.Intent', 'android.os.Bundle')
+        .implementation = function (intent, bundle) {
+            var component = intent.getComponent();
+            if (component !== null) {
+                var className = component.getClassName();
+                if (className === "DESTINATION") {
+                    intent.setClassName(
+                        "NEW_DESTINATION_PACKAGE",
+                        "NEW_DESTINATION_ACTIVITY"
+                    );
+                }
+            }
+            this.startActivity(intent, bundle);
+        };
+    ```
+  </Accordion>
+
+  <Accordion title="RegisterClass.js — register a new Java class at runtime">
+    Uses `Java.registerClass()` to define a brand-new Java class — complete with fields, single-method implementations, and overloaded methods — and instantiate it inside the running process.
+
+    ```javascript RegisterClass.js
+    var cls_run = Java.registerClass({
+        name: "class_name",
+        implements: [Java.use("java.lang.Runnable")],
+        fields: {
+            description: 'java.lang.String',
+            limit: 'int'
+        },
+        methods: {
+            run: function () {
+                Java.use("android.widget.Toast")
+                    .makeText(cls_main,
+                        Java.use("java.lang.String").$new("test Toast"), 1)
+                    .show();
+            }
+        }
+    });
+    ```
+  </Accordion>
+
+  <Accordion title="ScheduleOnMainThread.js — run code on the Android main thread">
+    Schedules a function on the UI thread using `Java.scheduleOnMainThread()`. Required whenever you need to interact with Views or other UI components from a Frida hook.
+
+    ```javascript ScheduleOnMainThread.js
+    var class_to_load = Java.use('insert_class_name_here');
+
+    Java.scheduleOnMainThread(function () {
+        var instance = class_to_load.$new();
+        return instance.function_to_invoke();
+    });
+    ```
+  </Accordion>
+
+  <Accordion title="setProxy.js — set an HTTP proxy programmatically">
+    Forces all HTTP traffic through a proxy by calling `Proxy.setHttpProxySystemProperty()`. Change the IP and port to match your intercepting proxy.
+
+    ```javascript setProxy.js
+    Java.use('android.net.Proxy').setHttpProxySystemProperty(
+        Java.use('android.net.ProxyInfo').buildDirectProxy('1.0.0.1', 8081)
+    );
+    ```
+  </Accordion>
+
+  <Accordion title="stetho.js — attach the Stetho debugger">
+    Initializes the Facebook Stetho library so you can inspect the app's network traffic, databases, and shared preferences from Chrome DevTools at `chrome://inspect/#devices`.
+
+    ```javascript stetho.js
+    var stetho = Java.use('com.facebook.stetho.Stetho');
+    const activityThread = Java.use('android.app.ActivityThread');
+    const context = activityThread.currentApplication().getApplicationContext();
+
+    try {
+        stetho.initializeWithDefaults(context);
+        console.log('Stetho successfully loaded!');
+        console.log('Open Chrome at chrome://inspect/#devices');
+    } catch (err) {
+        send('Stetho NOT loaded: ' + err.toString());
+    }
+    ```
+
+    <Note>You need to push the `stetho.dex` file to the device before using this snippet: `medusa> dexload /data/local/tmp/stetho.dex`</Note>
+  </Accordion>
+
+  <Accordion title="strncmp.js — hook a strncmp import to extract secret strings">
+    Finds `strncmp` in a specific library's import table and watches for calls that compare a known-length string. Adapt the length (`23`), the expected string, and the library name for your target.
+
+    ```javascript strncmp.js
+    var strncmp = undefined;
+    var imports = Module.enumerateImportsSync("libfoo.so");
+
+    for (var i = 0; i < imports.length; i++) {
+        if (imports[i].name == "strncmp") {
+            strncmp = imports[i].address;
+            break;
+        }
+    }
+
+    Interceptor.attach(strncmp, {
+        onEnter: function (args) {
+            if (args[2].toInt32() == 23 &&
+                Memory.readUtf8String(args[0], 23) == "01234567890123456789012") {
+                console.log("[*] Secret string at " + args[1] + ": " +
+                    Memory.readUtf8String(args[1], 23));
+            }
+        }
+    });
+    ```
+  </Accordion>
+
+  <Accordion title="TracePidAntiDebugging.js — spoof the TracerPid field">
+    Replaces the `fgets` function in `libc.so` so that any read of `/proc/self/status` returns `TracerPid: 0`, defeating anti-debugging checks that look for an attached debugger.
+
+    ```javascript TracePidAntiDebugging.js
+    var anti_fgets = function () {
+        var fgetsPtr = Module.findExportByName("libc.so", "fgets");
+        var fgets = new NativeFunction(fgetsPtr, 'pointer', ['pointer', 'int', 'pointer']);
+        Interceptor.replace(fgetsPtr, new NativeCallback(function (buffer, size, fp) {
+            var retval = fgets(buffer, size, fp);
+            var bufstr = Memory.readUtf8String(buffer);
+            if (bufstr.indexOf("TracerPid:") > -1) {
+                Memory.writeUtf8String(buffer, "TracerPid:\t0");
+            }
+            return retval;
+        }, 'pointer', ['pointer', 'int', 'pointer']));
+    };
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Combining snippets with the scratchpad
+
+The most common workflow is to import one or more snippets, then open `pad` to wire them together with target-specific values:
+
+```
+medusa> import NativeFunction
+medusa> import NativeStackPrint
+medusa> pad
+```
+
+Your `$EDITOR` opens with both snippets concatenated. You can edit offsets, combine logic, add `Java.perform()` wrappers, and save. When you close the editor Medusa writes the result back to the scratchpad. Run `compile` to include it in the final script alongside any staged modules.
+
+## Adding your own snippets
+
+Drop any `.js` file into the `snippets/` directory and it becomes available immediately (after a `reload`):
+
+```bash
+cp my_hook.js /path/to/medusa/snippets/my_hook.js
+```
+
+```
+medusa> reload
+medusa> import my_hook
+```
+
+There is no registration step — Medusa scans the directory at startup and on `reload`. Keep snippet files focused on a single pattern or technique so they stay composable.
+
+<Tip>
+If a snippet grows into a full analysis technique with configurable behaviour, consider promoting it to a proper `.med` module so it gets a `Name`, `Description`, `Help`, and optional `Options`. See [Writing modules](/guides/writing-modules) for how to do that.
+</Tip>

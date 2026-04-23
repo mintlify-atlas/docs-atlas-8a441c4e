@@ -1,0 +1,121 @@
+---
+title: 'Memory Dump & Cryptography Modules for Android'
+description: 'Dump DEX bytecode from memory, unpack protected apps, and intercept AES/RSA cipher keys, IVs, and hash inputs at the JCE layer using Medusa modules.'
+---
+
+Medusa's `memory_dump` and `encryption` categories address two common challenges in Android reverse engineering: apps that load their real bytecode from memory at runtime (packers, protectors) and apps that perform cryptographic operations you need to observe or intercept. The memory dump modules extract DEX payloads directly from the process address space, while the encryption modules hook into the Java Cryptography Extension (JCE) framework to expose keys, initialization vectors, algorithm names, and plaintext data.
+
+## Memory dump modules
+
+<AccordionGroup>
+  <Accordion title="dump_dex — dump all DEX from memory">
+    **Name:** `memory_dump/dump_dex`
+
+    Scans the process memory for DEX magic bytes and writes every DEX file found to disk. This module finds the current application DEX as well as any additional DEX files that were present at dump time — including those loaded by packers. Use it as a broad sweep when you do not know which packer the app uses.
+
+    ```bash
+    medusa> use memory_dump/dump_dex
+    medusa> compile
+    ```
+
+    Dumped files are written to the current working directory on the device. Pull them with `adb pull` after the dump completes.
+  </Accordion>
+
+  <Accordion title="dump_dyndex — dump dynamically loaded DEX only">
+    **Name:** `memory_dump/dump_dyndex`
+
+    Hooks four class loaders — `DexClassLoader`, `PathClassLoader`, `DelegateLastClassLoader`, and `InMemoryDexClassLoader` — and writes the DEX buffer to disk at the moment each loader is instantiated. Unlike `dump_dex`, this module targets only the dynamically loaded payloads, which are typically the malicious or hidden portions of a packed app.
+
+    ```bash
+    medusa> use memory_dump/dump_dyndex
+    medusa> compile
+    ```
+
+    <Tip>
+    Prefer `dump_dyndex` over `dump_dex` when analysing malware. Malicious payloads are almost always loaded dynamically and `dump_dyndex` captures them at load time, giving you clean, unmodified bytecode.
+    </Tip>
+  </Accordion>
+
+  <Accordion title="dump_jiagu — unpack Jiagu / Legu packers">
+    **Name:** `memory_dump/dump_jiagu`
+
+    A specialised unpacker for two Chinese Android protectors:
+    - **Legu** — packaged as `libshella-2.8.so`
+    - **360 Jiagu** — packaged as `libjiagu.so`
+
+    The module uses native function interception to intercept DEX loading within the packer's native library and dumps the unpacked bytecode before it is handed to the JVM. If you encounter an app protected by either of these tools, start with this module rather than the generic `dump_dex`.
+  </Accordion>
+</AccordionGroup>
+
+## Encryption modules
+
+All four encryption modules hook into `javax.crypto.Cipher` or `java.security.MessageDigest`. They can be stacked — for example, combining `cipher_2` (for key/IV dumps) with `hash_operations` (for digest monitoring) in a single session.
+
+<AccordionGroup>
+  <Accordion title="cipher_1 — transformation and key logging">
+    **Name:** `encryption/cipher_1`
+
+    Hooks all overloads of `Cipher.getInstance`, `Cipher.doFinal`, `PBEKeySpec`, `SecretKeySpec`, and `SecureRandom`. Prints the transformation string (e.g., `AES/CBC/PKCS5Padding`), the raw key bytes, and the input data for every encrypt/decrypt call. This is the broadest cipher hook and is useful when you want to see every crypto operation the app performs.
+
+    Original script by Nishant Das Patnaik (AppMon).
+  </Accordion>
+
+  <Accordion title="cipher_2 — key, IV, and data dump">
+    **Name:** `encryption/cipher_2`
+
+    Hooks `Cipher.init` overloads to capture the operation mode (encrypt/decrypt), the raw key bytes, and the IV. Also hooks `Cipher.doFinal` to capture plaintext input and ciphertext output. Output is printed in a structured format that makes it easy to reconstruct the full cryptographic context of each operation.
+
+    ```bash
+    medusa> use encryption/cipher_2
+    medusa> compile
+    ```
+  </Accordion>
+
+  <Accordion title="cipher_3 — full cipher lifecycle with timing">
+    **Name:** `encryption/cipher_3`
+
+    A comprehensive cipher hook derived from the [hooker](https://github.com/CreditTone/hooker) project. Covers `SecureRandom.setSeed`, `Cipher.init`, `Cipher.update`, and `Cipher.doFinal` with timing information and invocation IDs so you can correlate related calls. Particularly useful for apps that use multiple concurrent cipher instances, since the invocation ID lets you track which calls belong together.
+  </Accordion>
+
+  <Accordion title="hash_operations — MessageDigest monitoring">
+    **Name:** `encryption/hash_operations`
+
+    Hooks all overloads of `MessageDigest.digest`, `MessageDigest.update`, and `MessageDigest.getInstance`. For each call it prints:
+    - The algorithm name (e.g., `SHA-256`, `MD5`)
+    - The input data (hex-encoded)
+    - The output digest (hex-encoded)
+
+    Useful for identifying password hashing, HMAC construction, and content integrity checks.
+
+    Original script by Nishant Das Patnaik (AppMon).
+  </Accordion>
+</AccordionGroup>
+
+## Typical crypto analysis workflow
+
+```bash
+# 1. Bypass root detection so the app doesn't exit early
+medusa> use root_detection/universal_root_detection_bypass
+
+# 2. Stage cipher_2 for structured key/IV output
+medusa> use encryption/cipher_2
+
+# 3. Add hash monitoring to catch HMAC keys
+medusa> use encryption/hash_operations
+
+# 4. Inject the agent
+medusa> compile
+```
+
+After compiling, interact with the app to trigger the code paths that perform encryption. The Medusa console will print each `Cipher.init` call with the key and IV, followed by each `doFinal` call with the plaintext and ciphertext, and each `MessageDigest.digest` call with the algorithm and output.
+
+## Memory scanning commands
+
+In addition to the module-based DEX dumpers, Medusa exposes two interactive memory commands at the prompt:
+
+- **`memops`** — lists currently mapped memory regions for the target process, showing permissions, size, and the backing file name. Use it to locate likely DEX or dex-jar regions before running a dump module.
+- **`memscan`** — searches the process memory for a pattern (string or hex sequence) you provide. Useful for locating specific keys, certificates, or magic bytes without writing a full module.
+
+<Note>
+`memops` and `memscan` operate on the live process and require an active Frida session. Run them from the Medusa prompt after attaching to the target app.
+</Note>

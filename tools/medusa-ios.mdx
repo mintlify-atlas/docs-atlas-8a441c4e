@@ -1,0 +1,232 @@
+---
+title: 'Medusa iOS: Dynamic Analysis for iPhone and iPad'
+description: 'Frida-based interactive CLI for dynamic analysis of iOS apps on jailbroken devices. Stage iOS modules, compile an ObjC agent, and attach to any running app.'
+---
+
+Medusa iOS is the iOS counterpart to the Android CLI, sharing the same module-staging and compile-then-run workflow but targeting Objective-C runtimes and iOS-specific APIs. It loads modules from `modules/ios/`, compiles them into a Frida agent that uses ObjC bridges, and attaches to apps running on a jailbroken iPhone or iPad through a locally forwarded or remote Frida server.
+
+## Prerequisites
+
+Before launching Medusa iOS, make sure your environment meets these requirements:
+
+<Steps>
+  <Step title="Jailbroken device">
+    Medusa iOS requires a jailbroken iPhone or iPad. The Frida server binary must be able to run as root to instrument third-party processes.
+  </Step>
+  <Step title="Frida server for iOS">
+    Download the correct `frida-server` binary for your iOS version and CPU architecture from the [Frida releases page](https://github.com/frida/frida/releases). Copy it to the device, make it executable, and run it as root:
+
+    ```bash
+    # On the device (via SSH)
+    chmod +x frida-server
+    ./frida-server &
+    ```
+  </Step>
+  <Step title="USB or network connection">
+    Connect the device via USB (recommended) or ensure it is reachable over the network. Verify the connection with:
+
+    ```bash
+    frida-ls-devices
+    ```
+  </Step>
+  <Step title="Python dependencies installed">
+    Install Medusa's Python dependencies from the repository root:
+
+    ```bash
+    pip install -r requirements.txt
+    ```
+  </Step>
+</Steps>
+
+## Launching Medusa iOS
+
+Run the following command from the root of the Medusa repository:
+
+```bash
+python3 medusa_ios.py
+```
+
+On start, Medusa iOS enumerates all Frida-visible devices and prompts you to select one. After selection, it loads the list of installed applications from the device. The prompt updates to show the device ID:
+
+```
+(00008101-001234ABCDEF01E2) (ios) medusa➤
+```
+
+### CLI arguments
+
+| Flag | Long form | Description |
+|------|-----------|-------------|
+| `-r` | `--recipe` | Load a previously exported session or recipe file |
+
+<Note>
+Medusa iOS does not currently support the non-interactive (`--not-interactive`) or timed-run (`--time`) modes available in the Android version. Only the `-r` recipe flag is supported.
+</Note>
+
+## Key differences from the Android version
+
+<Tabs>
+  <Tab title="iOS">
+    - Module files use the `.imed` extension and live under `modules/ios/`
+    - The compiled agent is written to `agent_ios.js`
+    - The scratchpad module is `modules/scratchpad.imed`
+    - The `compile` command loads `frida_objc_bridge.js` and `ios_core.js` as base JS libraries
+    - The `hook -a` command generates ObjC-style hooks using `ios_run_hook_all_methods_of_specific_ios_class`
+    - There is no `-f` or `-n` interactive dialog for Java method hooking (iOS uses ObjC)
+    - Package listing uses Frida's `enumerate_applications` with `scope="full"` instead of `adb pm list`
+  </Tab>
+  <Tab title="Android">
+    - Module files use the `.med` extension and live under `modules/` (non-iOS subdirectories)
+    - The compiled agent is written to a randomized `<hex>_agent_script` filename
+    - The `compile` command loads `android_core.js` as a base JS library
+    - Supports non-interactive mode, timed runs, and all the `-t`, `-p`, `-d`, `-s` flags
+    - Package listing uses `adb shell pm list packages`
+    - Has additional commands: `libs`, `enumerate`, `memops`, `memmap`, `memscan`, `get`, `hook -f`, `hook -n`
+  </Tab>
+</Tabs>
+
+## iOS module categories
+
+Medusa iOS ships with modules organized into five categories under `modules/ios/`:
+
+<CardGroup cols={2}>
+  <Card title="ssl_pinning" icon="lock-open">
+    Bypass SSL certificate pinning. Includes `ssl_unpinning_ios_13` for apps using the Security framework on iOS 13+.
+  </Card>
+  <Card title="root_bypass" icon="shield-xmark">
+    Circumvent jailbreak detection checks that apps use to refuse to run on modified devices.
+  </Card>
+  <Card title="webviews" icon="browser">
+    Monitor and inspect WKWebView activity. Includes `enable_webInspector` to force-enable the Web Inspector for any WebView.
+  </Card>
+  <Card title="URIs" icon="link">
+    Trace deep-link and custom URL scheme handling via `deeplinks`, useful for testing intent-style attack surfaces on iOS.
+  </Card>
+  <Card title="helpers" icon="wrench">
+    Utility modules: `print_all_classes` to enumerate the ObjC class list, `nslog` to intercept NSLog output, `dump_ios_url_scheme` to extract registered URL schemes, `find_customlinks_ios` for custom link discovery, and `spoof_ios_version` to fake the OS version string.
+  </Card>
+</CardGroup>
+
+## Interactive workflow
+
+<Steps>
+  <Step title="Select a device">
+    Run `loaddevice` and enter the device index. Medusa iOS calls `frida.enumerate_devices()` and lists all visible targets including USB devices and remote servers.
+  </Step>
+  <Step title="Browse iOS modules">
+    Use `show all` to list all available `.imed` modules, or `show categories` to see the category list. Filter by category with `show mods <category>`:
+
+    ```
+    (ios) medusa➤ show categories
+    (ios) medusa➤ show mods ssl_pinning
+    ```
+  </Step>
+  <Step title="Stage modules">
+    Use `use <module-path>` to stage a module. Tab completion works on module paths. Prefix matching lets you stage a whole category at once:
+
+    ```
+    (ios) medusa➤ use ios/ssl_pinning/ssl_unpinning_ios_13
+    (ios) medusa➤ use ios/root_bypass/
+    ```
+  </Step>
+  <Step title="Compile the agent">
+    Run `compile` to merge all staged modules into `agent_ios.js`. Add `-t <ms>` for a startup delay:
+
+    ```
+    (ios) medusa➤ compile
+    (ios) medusa➤ compile -t 1000
+    ```
+  </Step>
+  <Step title="Attach to the target app">
+    Use `run` to attach to a running process, `run -f` to spawn and attach, or `run -p` to select from a running-process list:
+
+    ```
+    (ios) medusa➤ run com.example.MyApp
+    (ios) medusa➤ run -f com.example.MyApp
+    (ios) medusa➤ run -n 3
+    (ios) medusa➤ run -p
+    ```
+
+    While in-session, type `?` to see available live commands.
+  </Step>
+  <Step title="Export your session">
+    Save the current module list and scratchpad with:
+
+    ```
+    (ios) medusa➤ export my_ios_session.txt
+    ```
+
+    Reload it later with `medusa_ios.py -r my_ios_session.txt` or `reload -r my_ios_session.txt` inside the CLI.
+  </Step>
+</Steps>
+
+## Command reference
+
+### Module management
+
+| Command | Description |
+|---------|-------------|
+| `use <module>` | Stage a module or all modules matching a prefix |
+| `rem <module>` | Remove staged modules by name or prefix |
+| `reset` | Clear all staged modules and reset the scratchpad |
+| `show all` | List every available iOS module |
+| `show categories` | List module categories |
+| `show mods` | List currently staged modules |
+| `show mods <category>` | List modules in a specific category |
+| `search <keyword>` | Search available modules by keyword |
+| `info <module>` | Show detailed help for a module |
+| `reload` | Refresh the module index from disk |
+| `reload -r <file>` | Reload and restore a saved session |
+| `swap <i> <j>` | Swap the positions of two staged modules by index |
+
+### Script lifecycle
+
+| Command | Description |
+|---------|-------------|
+| `compile` | Compile staged modules into `agent_ios.js` |
+| `compile -t <ms>` | Compile with a startup delay in milliseconds |
+| `run <bundle-id>` | Attach to a running app by bundle identifier |
+| `run -f <bundle-id>` | Spawn and attach to an app |
+| `run -n <index>` | Spawn an app by its index from `list` |
+| `run -p` | Select a running process from an interactive list |
+| `pad` | Open the scratchpad in your configured editor |
+| `agent` | Open `agent_ios.js` in your configured editor |
+
+### Hooking helpers
+
+| Command | Description |
+|---------|-------------|
+| `hook -a <ClassName>` | Hook all ObjC methods of the given class |
+| `hook -a <ClassName> --color` | Same as above with an interactive color picker for output |
+| `hook -r` | Reset all manually added hooks in the scratchpad |
+| `hook -n` | Interactive dialog to hook a native function |
+
+### Package and session management
+
+| Command | Description |
+|---------|-------------|
+| `list` | List all installed applications on the device |
+| `list <bundle-id>` | Show details for a specific application |
+| `loaddevice` | Re-enumerate devices and select one |
+| `export <filename>` | Save the current module list and scratchpad |
+| `shell` | Open a local shell |
+| `clear` | Clear the terminal screen |
+| `exit` | Exit Medusa iOS with optional cleanup prompts |
+
+## In-session commands
+
+After `run` establishes a Frida session, the `(in-session)` prompt accepts a reduced command set:
+
+| Key | Action |
+|-----|--------|
+| `r` | Reload the agent script if the file changed on disk |
+| `rs` | Reset the scratchpad and reload the script |
+| `e` | Exit the session |
+| `c` | Clear the screen |
+| `i` | Print info about the instrumented application |
+| `sus` | Enter muted mode to edit modules without leaving the session |
+| `t <class.method>` | Add a stack-trace hook for the given method and reload |
+| `?` | Print the in-session help message |
+
+<Tip>
+Use `hook -a <ClassName> --color` when tracing classes with many methods — assigning a distinct color per class makes it much easier to follow interleaved output from multiple hooks.
+</Tip>

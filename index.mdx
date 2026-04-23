@@ -1,97 +1,95 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Medusa: Mobile App Dynamic Analysis Framework"
+description: "Medusa is a modular Frida-based CLI for runtime instrumentation and dynamic analysis of Android and iOS apps — 90+ modules for pentesters and malware analysts."
 ---
 
-## Setting up
+Medusa is an extensible automation framework built on [Frida](https://frida.re) that lets you instrument Android and iOS applications at runtime. Whether you're bypassing SSL pinning, inspecting memory, tracing API calls, or hunting malware behaviors, Medusa gives you 90+ plug-and-play modules to do it from a single interactive CLI — no repetitive scripting required.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Medusa on Linux or macOS with Python and connect to a rooted device or emulator.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first dynamic analysis session in minutes — from device connection to active hooking.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Module Reference" icon="puzzle-piece" href="/modules/overview">
+    Browse all 90+ modules: SSL bypass, root detection, memory ops, malware hooks, and more.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Command Reference" icon="terminal" href="/reference/commands">
+    Full reference for every Medusa interactive command with flags and usage examples.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What Medusa does
 
-Everything you need to create world-class documentation.
+Medusa compiles selected Frida modules into a single JS agent that attaches to a running Android or iOS process. You choose modules interactively, compile them, and inject — no manual script assembly needed.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={2}>
+  <Card title="Android analysis" icon="android" href="/tools/medusa-android">
+    Instrument Android apps: bypass SSL pinning, trace Java methods, inspect native libs, dump memory.
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="iOS analysis" icon="apple" href="/tools/medusa-ios">
+    Hook iOS apps at runtime: bypass jailbreak detection, intercept TLS, monitor WebViews.
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Mango companion" icon="magnifying-glass" href="/tools/mango">
+    Static prep and APK management — pull apps, parse manifests, enumerate attack surfaces.
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="MCP server" icon="server" href="/tools/mcp-server">
+    Drive Medusa from AI tools like Claude via the Model Context Protocol server.
   </Card>
-</Columns>
+</CardGroup>
 
-## Need inspiration?
+## Get started in three steps
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Steps>
+  <Step title="Install Medusa">
+    Clone the repo and install Python dependencies into a virtual environment:
+
+    ```bash
+    git clone https://github.com/Ch0pin/medusa.git
+    cd medusa
+    python3 -m venv .venv && source .venv/bin/activate
+    pip install -r requirements.txt
+    ```
+  </Step>
+  <Step title="Start FRIDA server on device">
+    Push and run the correct `frida-server` binary for your device architecture. Then launch Medusa:
+
+    ```bash
+    # Android
+    python3 medusa.py
+
+    # iOS
+    python3 medusa_ios.py
+    ```
+  </Step>
+  <Step title="Load modules and run">
+    Add modules, compile, and instrument your target app:
+
+    ```
+    medusa> use http_communications/ssl_pinning_bypass
+    medusa> compile
+    medusa> run -f com.example.app
+    ```
+  </Step>
+</Steps>
+
+## Key capabilities
+
+<AccordionGroup>
+  <Accordion title="SSL/TLS pinning bypass">
+    Medusa ships 20+ SSL unpinning modules covering OkHttp3, Flutter, BoringSSL, Retrofit, Volley, TikTok, Instagram, Snapchat, Facebook, and universal fallback methods. Load one or combine several for stubborn apps.
+  </Accordion>
+  <Accordion title="Memory inspection and manipulation">
+    Read, write, and search memory regions of a running process. Use `memops` for interactive memory patching and `memscan` to hunt for C2 addresses, secrets, or Nuclei-template findings in the Dalvik heap.
+  </Accordion>
+  <Accordion title="Malware analysis hooks">
+    Spyware detection modules hook contact exfiltration, microphone/camera access, location tracking, clipboard monitoring, SMS fraud APIs, and file upload calls — covering the most common malware behavior patterns.
+  </Accordion>
+  <Accordion title="Root and jailbreak bypass">
+    Multiple root-detection bypass modules handle RootBeer, custom native checks, React Native jailMonkey, and anti-debugging techniques used by hardened apps.
+  </Accordion>
+  <Accordion title="Custom scripting via scratchpad">
+    Write and inject arbitrary Frida JS without leaving the CLI. The interactive scratchpad lets you append, edit, and compile custom hooks alongside standard modules.
+  </Accordion>
+</AccordionGroup>

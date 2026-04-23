@@ -1,0 +1,95 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "Medusa",
+  "projectDescription": "A modular Frida-based CLI framework for dynamic analysis and runtime instrumentation of Android and iOS applications, designed for penetration testers and malware analysts.",
+  "theme": "aspen",
+  "primaryColor": "#848c8e",
+  "lightColor": "#11161e",
+  "darkColor": "#cfd0d2",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Tools",
+            "pages": [
+              "tools/medusa-android",
+              "tools/medusa-ios",
+              "tools/mango",
+              "tools/mcp-server"
+            ]
+          },
+          {
+            "group": "Module Reference",
+            "pages": [
+              "modules/overview",
+              "modules/http-ssl",
+              "modules/root-jailbreak-bypass",
+              "modules/memory-crypto",
+              "modules/intents-ipc",
+              "modules/malware-analysis",
+              "modules/webviews-firebase",
+              "modules/ios-modules"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/writing-modules",
+              "guides/recipes-sessions",
+              "guides/snippets",
+              "guides/docker"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/commands",
+              "reference/configuration",
+              "reference/troubleshooting"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "90+ reusable Frida-based modules for Android and iOS",
+    "SSL/TLS pinning bypass for multiple frameworks (OkHttp, Flutter, Instagram, TikTok, etc.)",
+    "Runtime memory inspection and manipulation",
+    "Malware behavior monitoring (spyware, keyloggers, data exfiltration hooks)",
+    "Root/jailbreak detection bypass",
+    "Mango companion CLI for static analysis and APK management",
+    "Recipe/session system for repeatable test workflows",
+    "MCP server for AI tool integration",
+    "Interactive scratchpad for custom Frida JS code",
+    "Intent monitoring with Stheno subproject"
+  ],
+  "publicApiSurface": [
+    "medusa.py (Android CLI entry point)",
+    "medusa_ios.py (iOS CLI entry point)",
+    "mango.py (companion static analysis CLI)",
+    "medusa_android_mcp.py (MCP server)",
+    "medusa> use <module-path>",
+    "medusa> run -f <package.name>",
+    "medusa> compile [-t delay]",
+    "medusa> hook -f / -a / -n",
+    "medusa> memscan -s / -c2 / -nt / -a",
+    "medusa> export <filename>",
+    "medusa> import <snippet>",
+    "medusa> show all / mods / categories",
+    "medusa> info <module-name>",
+    "medusa> options <module-name>",
+    "mango> pull <package.name>",
+    "mango> import <apk-path>"
+  ]
+}

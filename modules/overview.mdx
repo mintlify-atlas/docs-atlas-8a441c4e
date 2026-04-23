@@ -1,0 +1,110 @@
+---
+title: 'Module Reference: Overview of All Medusa Modules'
+description: 'Understand the .med module format, how staging and compilation produce a single Frida agent, and browse every built-in module category for Android and iOS.'
+---
+
+Medusa modules are the core unit of instrumentation in the framework. Each module is a `.med` file (or `.imed` for iOS) containing a JSON object with three required fields — `Name`, `Description`, and `Code` — plus optional `Help` text and configurable `Options`. When you stage one or more modules at the Medusa prompt, the framework concatenates their JavaScript payloads and injects them into the target process as a single Frida agent script. This design means you can compose arbitrarily complex analysis sessions from small, focused hooks without writing any JavaScript by hand.
+
+## Module file format
+
+A module file is a JSON document whose `Code` field holds raw Frida/JavaScript. The `Name` field follows the convention `<category>/<module_name>` and determines where the module appears in tab-completion and `show all` output.
+
+```json
+{
+    "Name": "http_communications/ssl_pinning_bypass",
+    "Description": "Combines HTTPToolkit hooks to bypass certificate pinning.",
+    "Help": "https://github.com/httptoolkit/frida-android-unpinning",
+    "Options": [
+        {
+            "name": "mode",
+            "help": "Set to 'verbose' to enable all log output.",
+            "type": "string",
+            "value": "verbose"
+        }
+    ],
+    "Code": "Java.perform(function() { /* ... */ });"
+}
+```
+
+The `Options` array is optional. When present, each entry defines a named parameter you can inspect and modify with the `options` command before staging.
+
+## Working with modules
+
+| Command | What it does |
+|---|---|
+| `show all` | List every available module by name |
+| `use <name>` | Stage a module (add it to the current compilation) |
+| `info <name>` | Print the module's `Description` and `Help` text |
+| `options <name>` | Show and edit configurable options for a module |
+| `compile` | Concatenate staged modules and inject the agent |
+| `reset` | Clear the staged module list |
+
+Tab completion works on module names at every command prompt, so you can type the category prefix and press `Tab` to browse what is available.
+
+### Staging and compiling
+
+```bash
+# Stage two modules, then inject the combined agent
+medusa> use http_communications/ssl_pinning_bypass
+medusa> use encryption/cipher_2
+medusa> compile
+```
+
+The `compile` step calls `ModuleManager.compile()`, which joins each staged module's `Code` string in insertion order and passes the result to Frida. Order matters for a small number of modules — in particular, the multi-unpinner SSL bypass modules note that they should be staged first (index 0).
+
+<Note>
+You can stage as many modules as you need in a single session. Medusa concatenates them into one agent script, so all hooks run inside the same Frida runtime.
+</Note>
+
+## Module categories
+
+<CardGroup cols={2}>
+  <Card title="HTTP & SSL" icon="lock-open" href="/modules/http-ssl">
+    SSL pinning bypasses, traffic interception, DNS logging, and app-specific unpinners for Instagram, Facebook, Snapchat, and TikTok.
+  </Card>
+  <Card title="Root & Jailbreak Bypass" icon="shield-off" href="/modules/root-jailbreak-bypass">
+    Universal root detection bypass, RootBeer library hooks, and React Native JailMonkey bypass.
+  </Card>
+  <Card title="Memory & Crypto" icon="cpu" href="/modules/memory-crypto">
+    DEX memory dumping, dynamic class loader interception, AES/RSA key capture, and hash operation monitoring.
+  </Card>
+  <Card title="Intents & IPC" icon="arrow-right-left" href="/modules/intents-ipc">
+    Incoming and outgoing intent monitoring, broadcast receiver interception, Binder tracing, and Bundle inspection.
+  </Card>
+  <Card title="Malware Analysis" icon="bug" href="/modules/malware-analysis">
+    Keylogger detection, spyware hooks (mic, camera, location, clipboard), SMS fraud detection, backdoor calls, and click fraud.
+  </Card>
+  <Card title="WebViews & Firebase" icon="globe" href="/modules/webviews-firebase">
+    WebView URL and JavaScript interface hooks, Chrome Custom Tabs, Firebase Auth/Firestore/Messaging, Cordova, and React Native.
+  </Card>
+  <Card title="iOS Modules" icon="apple" href="/modules/ios-modules">
+    iOS-specific modules for SSL unpinning, jailbreak bypass, WebView debugging, deep link interception, and runtime helpers.
+  </Card>
+</CardGroup>
+
+### Additional categories
+
+Beyond the pages above, Medusa includes modules in these additional categories accessible via `show all`:
+
+| Category | Description |
+|---|---|
+| `base64` | Monitor base64 encode/decode operations |
+| `bluetooth` | Hook Bluetooth API calls |
+| `clipboard` | Intercept clipboard read/write operations |
+| `code_loading` | Track dynamic class and DEX loading |
+| `compression` | Monitor compression and decompression calls |
+| `db_queries` | Intercept SQLite database queries |
+| `exploits` | Proof-of-concept exploit hooks |
+| `file_system` | File read/write/delete monitoring |
+| `fragments` | Android Fragment lifecycle hooks |
+| `helpers` | Utility hooks for stack traces, color logging, and class listing |
+| `JNICalls` | Trace JNI function calls between Java and native layers |
+| `playstore` | Google Play licensing and billing hooks |
+| `runtime` | Java Runtime and reflection API monitoring |
+| `services` | Android Service lifecycle and binding hooks |
+| `sockets` | Raw socket connection monitoring |
+| `system_server` | System server API interception |
+
+<Tip>
+Use `show all` with a search term to filter by category. For example, type `show all` and look for lines starting with `encryption/` to see only crypto modules.
+</Tip>

@@ -1,0 +1,209 @@
+---
+title: 'Medusa configuration reference'
+description: 'Reference for all Medusa configuration settings, including config.yaml keys, the configure command, environment variables, and the memscan whitelist file.'
+---
+
+Medusa reads runtime configuration from a single YAML file — `config.yaml` — located in the Medusa project root directory. The file is optional at first launch; Medusa creates it or applies defaults when values are missing. This page covers every setting you can place in `config.yaml`, how to edit it interactively via the `configure` command, and the auxiliary files and environment variables that affect Medusa's behaviour.
+
+## config.yaml
+
+The file uses standard YAML syntax. A minimal example:
+
+```yaml config.yaml
+default_editor: vim
+virustotal_api_key: YOUR_API_KEY_HERE
+```
+
+Medusa reads `config.yaml` on demand (not just at startup), so most changes apply without restarting the CLI.
+
+### Settings reference
+
+<AccordionGroup>
+  <Accordion title="default_editor">
+    The text editor opened by the `agent` and `pad` commands.
+
+    | Key | `default_editor` |
+    |-----|-----------------|
+    | Type | string |
+    | Default | `vim` |
+    | Required | No |
+
+    **Valid values:** Any editor executable that is on your `$PATH` — for example `vim`, `nano`, `code`, `subl`, `emacs`.
+
+    ```yaml config.yaml
+    default_editor: nano
+    ```
+
+    <Tip>If you use VS Code on macOS, install the `code` shell command via **Shell Command: Install 'code' command in PATH** from the Command Palette, then set `default_editor: code`.</Tip>
+  </Accordion>
+
+  <Accordion title="virustotal_api_key">
+    Your VirusTotal API key. Required when you run `memscan -c2` or `memscan -a`, which check extracted hostnames against the VirusTotal domain reputation API.
+
+    | Key | `virustotal_api_key` |
+    |-----|---------------------|
+    | Type | string |
+    | Default | `null` |
+    | Required | Only for `memscan -c2` / `memscan -a` |
+
+    ```yaml config.yaml
+    virustotal_api_key: abcdef1234567890abcdef1234567890abcdef12
+    ```
+
+    <Warning>Keep your API key out of version control. If your `config.yaml` is inside a Git repository, add it to `.gitignore`.</Warning>
+
+    You can obtain a free API key by creating an account at [virustotal.com](https://www.virustotal.com).
+  </Accordion>
+
+  <Accordion title="log_file_path">
+    Default path for session log files created by `run --record`. When `--output` is not specified on the `run` command, Medusa uses this path. If neither is set, Medusa generates a random 8-character filename in the current directory.
+
+    | Key | `log_file_path` |
+    |-----|----------------|
+    | Type | string (file path) |
+    | Default | *(none — random filename)* |
+    | Required | No |
+
+    ```yaml config.yaml
+    log_file_path: /tmp/medusa_sessions/session.log
+    ```
+
+    Parent directories are created automatically if they do not exist.
+  </Accordion>
+
+  <Accordion title="max_number_of_deeplinks">
+    Maximum number of deeplinks to display when you run `show deeplinks` in Mango. Useful for apps that register hundreds of deeplinks.
+
+    | Key | `max_number_of_deeplinks` |
+    |-----|--------------------------|
+    | Type | integer |
+    | Default | `500` |
+    | Required | No |
+
+    ```yaml config.yaml
+    max_number_of_deeplinks: 100
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Configuring settings interactively
+
+Use the `configure` command from the Medusa prompt to modify `config.yaml` without opening it manually:
+
+```
+medusa➤ configure
+```
+
+The command prints the current values, then prompts you in a loop:
+
+```
+Enter setting to modify [default_editor, virustotal_api_key] (or 'exit'):
+```
+
+Type the setting name, press Enter, enter the new value, and press Enter again. Repeat for any additional settings. Type `exit` to save and return to the prompt.
+
+```
+medusa➤ configure
+[i] Current configuration:
+[i] default_editor: vim
+[i] virustotal_api_key: None
+
+Enter setting to modify [default_editor, virustotal_api_key] (or 'exit'): virustotal_api_key
+Enter new value for 'virustotal_api_key': abcdef1234567890
+[i] Updated virustotal_api_key.
+
+Enter setting to modify [default_editor, virustotal_api_key] (or 'exit'): exit
+[i] Configuration updated.
+```
+
+## Editing config.yaml directly
+
+You can also open `config.yaml` in any editor. The file is in the Medusa project root (the same directory as `medusa.py`):
+
+```bash
+vim /path/to/medusa/config.yaml
+```
+
+A complete example with all supported keys:
+
+```yaml config.yaml
+default_editor: vim
+virustotal_api_key: YOUR_VT_API_KEY
+log_file_path: /tmp/medusa_sessions/session.log
+max_number_of_deeplinks: 500
+```
+
+Medusa applies changes the next time it reads the file — you do not need to restart.
+
+## Environment variables
+
+### MEDUSA_MCP_TRANSPORT
+
+Controls the transport protocol used by the optional MCP server (`medusa_android_mcp.py`). The MCP server is not part of the standard CLI workflow and requires a separate install (`pip install "mcp[cli]"`).
+
+```bash
+MEDUSA_MCP_TRANSPORT=streamable-http python medusa_android_mcp.py
+```
+
+Set the variable to `streamable-http` to run the server on `http://127.0.0.1:8000/mcp`. Configure your MCP client to point at that URL:
+
+```json
+{
+  "medusa-android": {
+    "type": "http",
+    "url": "http://127.0.0.1:8000/mcp"
+  }
+}
+```
+
+## memscan whitelist
+
+The file `assets/whitelist.txt` in the Medusa project root contains one hostname per line. When `memscan -c2` or `memscan -a` scan process memory for C2 indicators, any host that matches a whitelist entry (substring match) is silently excluded from the VirusTotal check. This prevents noisy false positives from well-known CDN, analytics, and OS update domains.
+
+**Default entries include:**
+
+```
+microsoft.com
+google.com
+googleapis.com
+digicert.com
+crashlytics.com
+app-measurement.com
+gstatic.com
+```
+
+To suppress additional domains, open `assets/whitelist.txt` in a text editor and add one hostname per line:
+
+```
+# assets/whitelist.txt
+microsoft.com
+google.com
+my-internal-cdn.example.com
+```
+
+Entries are matched as substrings of the extracted hostname, so adding `example.com` will suppress `api.example.com`, `cdn.example.com`, and any other subdomain.
+
+## Frida server version compatibility
+
+Medusa uses the Frida Python bindings installed in your environment. The frida-server binary running on the device must be the **same version** as the Python bindings. A mismatch causes connection or script errors.
+
+<Steps>
+  <Step title="Check the Python bindings version">
+    ```bash
+    python3 -c "import frida; print(frida.__version__)"
+    ```
+  </Step>
+  <Step title="Download the matching frida-server">
+    Download the correct architecture binary from the [Frida releases page](https://github.com/frida/frida/releases) for the same version number.
+  </Step>
+  <Step title="Push and start frida-server on the device">
+    ```bash
+    adb push frida-server /data/local/tmp/
+    adb shell chmod +x /data/local/tmp/frida-server
+    adb shell "/data/local/tmp/frida-server &"
+    ```
+    Run frida-server as root for full access to all processes.
+  </Step>
+</Steps>
+
+<Warning>Never mix Frida Python binding versions with a different frida-server version. Always upgrade both together.</Warning>

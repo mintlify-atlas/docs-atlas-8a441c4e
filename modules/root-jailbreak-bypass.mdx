@@ -1,0 +1,89 @@
+---
+title: 'Root & Jailbreak Bypass Modules for Android'
+description: 'Suppress Android root detection at runtime, bypass RootBeer library checks, and override React Native JailMonkey flags with four modules.'
+---
+
+Root and jailbreak detection is a standard hardening technique that blocks dynamic analysis tools by checking for common indicators such as `su` binaries, package names like `com.noshufou.android.su`, developer settings flags, and third-party libraries like RootBeer. Medusa's `root_detection` category provides four modules that override these checks at the Java layer, allowing you to proceed with instrumentation on rooted devices without modifying the APK.
+
+## Modules
+
+<AccordionGroup>
+  <Accordion title="anti_root — universal root and debug detection bypass">
+    **Name:** `root_detection/universal_root_detection_bypass`
+
+    The broadest bypass in the category. It hooks `android.provider.Settings$Secure.getInt` to suppress `development_settings_enabled` and `adb_enabled` checks, overrides `android.app.Activity.isTaskRoot`, and intercepts `android.os.Debug.isDebuggerConnected`. A configurable `mode` option switches output between `verbose` (all logs) and `concise` (anomaly-only logs).
+
+    ```bash
+    medusa> use root_detection/universal_root_detection_bypass
+    medusa> options root_detection/universal_root_detection_bypass
+    # set mode to concise if you want quieter output
+    medusa> compile
+    ```
+
+    The module contains a color-coded logging helper that highlights bypassed checks in red so they stand out in the terminal output.
+  </Accordion>
+
+  <Accordion title="anti_root_beer — RootBeer bypass (obfuscated)">
+    **Name:** `root_detection/rootbeer_detection_bypass`
+
+    Targets apps using a ProGuard-obfuscated build of the [RootBeer](https://github.com/scottyab/rootbeer) library, where the library class has been renamed to `com.scottyab.rootbeer.b`. It enumerates all declared methods on that class and hooks every method with a `boolean` return type, forcing it to return `false`. This approach is resilient to future field-level obfuscation because it does not rely on method names.
+  </Accordion>
+
+  <Accordion title="anti_root_beer_no_obfuscation — RootBeer bypass (non-obfuscated)">
+    **Name:** `root_detection/rootbeer_detection_bypass_no_obfuscation`
+
+    Same enumeration approach as the obfuscated variant, but targets the unobfuscated class name `com.scottyab.rootbeer.RootBeer`. Use this module when the app ships RootBeer without ProGuard renaming. If you are unsure whether the build is obfuscated, try this module first — it will fail gracefully (with a caught exception) if the class is not found, and you can fall back to the obfuscated variant.
+  </Accordion>
+
+  <Accordion title="anti_root_jailMonkey_rn — React Native JailMonkey bypass">
+    **Name:** `root_detection/jailMonkey_react_native`
+
+    Targets the [JailMonkey](https://github.com/gantix/JailMonkey) React Native module (`com.gantix.JailMonkey.JailMonkeyModule`). It hooks `getConstants` and returns a `HashMap` with all detection flags set to `Boolean.FALSE`:
+
+    - `isJailBroken` → false
+    - `hookDetected` → false
+    - `canMockLocation` → false
+    - `isOnExternalStorage` → false
+    - `AdbEnabled` → false
+
+    This is the correct module to use when the target app is a React Native application that uses JailMonkey for jailbreak/root detection.
+  </Accordion>
+</AccordionGroup>
+
+## Choosing the right module
+
+| App type | Recommended module |
+|---|---|
+| Generic Android app | `universal_root_detection_bypass` |
+| App with RootBeer (obfuscated build) | `rootbeer_detection_bypass` |
+| App with RootBeer (unobfuscated build) | `rootbeer_detection_bypass_no_obfuscation` |
+| React Native app using JailMonkey | `jailMonkey_react_native` |
+
+<Tip>
+If you are unsure whether a root check is RootBeer-based, run `universal_root_detection_bypass` first. Its verbose output will show which checks are being triggered and give you enough information to choose a more targeted module.
+</Tip>
+
+## Combining root bypass with other modules
+
+Root bypass modules are typically staged at the start of a session before the analysis-specific modules. They do not depend on being at index 0, unlike some SSL unpinners, but applying them early prevents the app from exiting before your other hooks are reached.
+
+```bash
+# Bypass root detection, then intercept crypto and network traffic
+medusa> use root_detection/universal_root_detection_bypass
+medusa> use encryption/cipher_2
+medusa> use http_communications/ssl_pinning_bypass
+medusa> compile
+```
+
+For React Native apps, combine the JailMonkey bypass with React Native-specific modules:
+
+```bash
+medusa> use root_detection/jailMonkey_react_native
+medusa> use react_native/get_loaded_modules
+medusa> use http_communications/ssl_pinning_bypass
+medusa> compile
+```
+
+<Note>
+Root detection bypass operates at the Java layer. If the app uses a native (C/C++) root check that calls `stat()` or `access()` on su binaries directly, you will need a native interception module or a kernel-level solution in addition to these modules.
+</Note>

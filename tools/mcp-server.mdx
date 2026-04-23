@@ -1,0 +1,135 @@
+---
+title: 'MCP Server: AI Tool Integration for Medusa'
+description: 'Optional MCP adapter for Medusa Android that exposes Frida instrumentation as structured tools so AI coding agents can attach, stage modules, and read output.'
+---
+
+The Medusa MCP server wraps the Android CLI in a [Model Context Protocol](https://modelcontextprotocol.io) adapter, turning every major Medusa operation into a structured tool that AI coding agents and MCP-compatible clients can call programmatically. It reuses Medusa's existing device, module, and session logic through a thread-safe bridge, captures console output to an in-memory event buffer, and optionally writes session logs to disk. This component is entirely optional — you do not need it for the standard Medusa CLI workflow.
+
+<Note>
+The MCP server currently supports Android only (`medusa_android_mcp.py`). iOS instrumentation is not yet exposed through the MCP interface.
+</Note>
+
+## Installation
+
+The MCP server requires an extra dependency that is not included in the standard `requirements.txt`:
+
+```bash
+pip install "mcp[cli]"
+```
+
+If you try to run `medusa_android_mcp.py` without this package, you will see:
+
+```
+Missing MCP SDK. Install it with: pip install "mcp[cli]"
+```
+
+## Running the server
+
+Set the `MEDUSA_MCP_TRANSPORT` environment variable to choose the transport protocol, then run the server:
+
+```bash
+MEDUSA_MCP_TRANSPORT=streamable-http python medusa_android_mcp.py
+```
+
+<Warning>
+Medusa prints heavily during normal operation. The `streamable-http` transport is recommended over `stdio` because it avoids mixing Medusa's console output with the MCP message stream.
+</Warning>
+
+The server starts on `http://127.0.0.1:8000` by default. The transport value is passed directly to `FastMCP.run()`, so any transport supported by the MCP SDK is valid.
+
+## Connecting an MCP client
+
+Add the following to your MCP client's configuration (for example, in a `.mcp.json` or equivalent config file):
+
+```json
+{
+  "medusa-android": {
+    "type": "http",
+    "url": "http://127.0.0.1:8000/mcp"
+  }
+}
+```
+
+After connecting, the client discovers all available Medusa tools automatically through the MCP tool-listing handshake.
+
+## Available MCP tools
+
+The server exposes the following tools, grouped by function:
+
+### Device management
+
+| Tool | Description |
+|------|-------------|
+| `list_devices` | List all Frida-visible devices (USB, emulators, remote) |
+| `select_device` | Set the active device for subsequent calls |
+| `list_packages` | List installed Android packages on a device (`scope` defaults to `-3` for third-party apps) |
+
+### Module management
+
+| Tool | Description |
+|------|-------------|
+| `list_modules` | Browse available Medusa modules, optionally filtered by `prefix`, `category`, or `pattern` |
+| `search_modules` | Search modules by substring |
+| `get_module_source` | Return a module's metadata, help text, and JavaScript source |
+| `stage_module` | Add a module or prefix match to the staged set |
+| `unstage_module` | Remove a module from the staged set by exact name or suffix |
+| `clear_modules` | Clear all staged modules |
+| `list_staged_modules` | Show the selected module set, actively staged modules, and hook-script state |
+
+### Hook script overlay
+
+The MCP server maintains a separate JavaScript overlay that is merged on top of the staged modules at compile time. This lets an AI agent inject custom Frida hooks without modifying the module files on disk.
+
+| Tool | Description |
+|------|-------------|
+| `get_hook_script` | Return the current hook overlay script |
+| `set_hook_script` | Replace the overlay, recompile, and optionally hot-reload a live session |
+| `append_hook_script` | Append JavaScript to the overlay, recompile, and optionally hot-reload |
+| `clear_hook_script` | Clear the overlay and recompile |
+
+### Session lifecycle
+
+| Tool | Description |
+|------|-------------|
+| `attach_app` | Attach Medusa to an app (spawn or attach), stage modules, compile, and load the agent |
+| `detach_app` | Detach the current Frida session |
+| `restart_app` | Detach and re-attach to the last target using the same modules and output path |
+| `session_status` | Return full state: device, attached status, staged modules, event count, recording status |
+
+### Output and events
+
+| Tool | Description |
+|------|-------------|
+| `set_output_path` | Set a file or directory for session log output; switches a live session immediately |
+| `clear_output_path` | Clear the configured output path |
+| `recent_events` | Return up to 200 events from the in-memory buffer (Frida `send`, errors, attach/detach, console lines) |
+| `tail_output` | Read the on-disk session log by tail count or from a specific line offset |
+
+## Typical AI agent workflow
+
+<Steps>
+  <Step title="Discover devices">
+    Call `list_devices` to see all connected Android devices and emulators. If more than one device is visible, call `select_device` with the target `device_id`.
+  </Step>
+  <Step title="Find the right modules">
+    Call `list_modules` with a `category` or `pattern` to browse available hook modules. Use `get_module_source` to read a module's description and JavaScript before staging it.
+  </Step>
+  <Step title="Stage modules and set hooks">
+    Call `stage_module` for each module you want to include. Optionally call `set_hook_script` to inject additional custom JavaScript that runs alongside the staged modules.
+  </Step>
+  <Step title="Attach to the target app">
+    Call `attach_app` with the `package_name` and optionally `spawn: true` to spawn the app fresh. Pass `output_path` to capture all output to a log file. The server compiles and loads the agent automatically.
+  </Step>
+  <Step title="Read output">
+    Poll `recent_events` to receive Frida `send` messages, console output, and attach/detach notifications. Use `tail_output` to read from the on-disk log file when you need structured line-by-line access.
+  </Step>
+  <Step title="Iterate">
+    Call `append_hook_script` to add more hooks without detaching — the server recompiles and hot-reloads the live session. Call `restart_app` to respawn the app with the current module set.
+  </Step>
+</Steps>
+
+## Architecture notes
+
+The MCP server runs Medusa's `Parser` class in non-interactive mode inside a `MedusaAndroidBridge` wrapper. All Frida blocking calls (spawn, attach, script load, reload) run in background daemon threads with configurable timeouts (default 60 seconds for attach, 10 seconds for reload) to prevent the MCP request handler from blocking indefinitely. A reentrant lock (`threading.RLock`) serializes access to shared state. The detach callback uses a non-blocking lock acquisition to avoid deadlocks when the lock is held by the main thread.
+
+Console output is captured by replacing `sys.stdout` with a mirror that forwards to both the original terminal stream and an in-memory line buffer. Each completed line is appended to the event list (capped at 500 entries) as a `console` event type.

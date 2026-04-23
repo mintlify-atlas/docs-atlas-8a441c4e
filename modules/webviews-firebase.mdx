@@ -1,0 +1,155 @@
+---
+title: 'WebViews, Firebase & Hybrid App Analysis Modules'
+description: 'Hook WebViews, Chrome Custom Tabs, Firebase Auth and Firestore, Cordova JS bridge, and React Native native modules in one session.'
+---
+
+Modern Android apps frequently embed web content through WebView components, use Firebase for authentication and real-time data, or are built entirely with hybrid frameworks like Cordova or React Native. Medusa's `webviews`, `firebase`, `cordova`, and `react_native` categories give you hooks into each of these layers — from the URL loaded into a WebView to the Firestore document a Firebase query retrieves to the native module a React Native bridge calls.
+
+## WebView modules
+
+<AccordionGroup>
+  <Accordion title="hook_webviews — comprehensive WebView instrumentation">
+    **Name:** `webviews/hook_webviews`
+
+    The primary WebView analysis module. It hooks the following `android.webkit.WebView` and `android.webkit.WebSettings` APIs:
+
+    - **`loadUrl`** — prints every URL loaded, including `javascript:` URIs injected programmatically
+    - **`addJavascriptInterface`** — logs every JavaScript interface registered with the WebView, including the object and the interface name exposed to JavaScript
+    - **`evaluateJavascript`** — captures JavaScript strings injected from the native side
+    - **`WebSettings.setJavaScriptEnabled`** — records when JavaScript is enabled or disabled
+    - **`WebSettings.setAllowFileAccess`**, **`setAllowContentAccess`**, **`setAllowFileAccessFromFileURLs`**, **`setAllowUniversalAccessFromFileURLs`** — logs each security setting change
+
+    A configurable `verbose` option (default `true`) controls whether the full content of injected JavaScript is printed or suppressed to reduce noise.
+
+    ```bash
+    medusa> use webviews/hook_webviews
+    medusa> options webviews/hook_webviews
+    # set verbose to false to suppress JS content dumps
+    medusa> compile
+    ```
+  </Accordion>
+
+  <Accordion title="chrome_custom_tabs — hook Chrome Custom Tab callbacks">
+    **Name:** `webviews/chrome_custom_tabs`
+
+    Hooks subclasses of `androidx.browser.customtabs.CustomTabsCallback` to capture navigation events in Chrome Custom Tabs. Custom Tabs are used by apps that want a browser-like experience without a full WebView, and are commonly used for OAuth flows and payment screens. This module prints a stack trace with each callback invocation to help you identify the calling code.
+  </Accordion>
+</AccordionGroup>
+
+### What WebView hooks capture
+
+| Hook point | Information exposed |
+|---|---|
+| `loadUrl` | Full URL including query parameters and fragments |
+| `addJavascriptInterface` | Object name and class exposed to JavaScript |
+| `evaluateJavascript` | Injected script content |
+| `setJavaScriptEnabled` | Whether JS is being turned on or off |
+| `setAllowFileAccess*` | File system and cross-origin access settings |
+| Custom Tab callbacks | Navigation state transitions, URIs |
+
+<Note>
+JavaScript interfaces registered via `addJavascriptInterface` are a common attack surface in hybrid apps. Any JavaScript running in the WebView can call methods on these interfaces. The `hook_webviews` module prints the full list of registered interfaces so you can assess the exposed attack surface.
+</Note>
+
+## Firebase modules
+
+<AccordionGroup>
+  <Accordion title="firebase_authentication — hook FirebaseAuth instances">
+    **Name:** `firebase/firebase_authentication`
+
+    Hooks `FirebaseAuth.getInstance` and `DatabaseReference` methods to capture Firebase Authentication tokens and database access patterns at the moment they are requested. Useful for understanding how an app authenticates against Firebase and what identity it uses for database operations.
+
+    ```bash
+    medusa> use firebase/firebase_authentication
+    medusa> compile
+    ```
+  </Accordion>
+
+  <Accordion title="database_reference — hook Firebase Realtime Database">
+    **Name:** `firebase/database_reference`
+
+    Hooks `FirebaseDatabase.getInstance`, `DatabaseReference` path navigation methods, and `DataSnapshot` read operations. Captures the database URL, the path being accessed, and the data retrieved from each snapshot. This gives you complete visibility into what the app reads from and writes to the Firebase Realtime Database.
+  </Accordion>
+
+  <Accordion title="firebase_firestore — intercept Cloud Firestore operations">
+    **Name:** `firebase/firebase_firestore`
+
+    Hooks `FirebaseFirestore.getInstance` and `CollectionReference.document` to trace Cloud Firestore collection and document access. Prints the collection path and document ID for each database operation, letting you map the app's data model without access to the Firebase console.
+  </Accordion>
+
+  <Accordion title="firebase_messaging — intercept push notifications">
+    **Name:** `firebase/firebase_messaging`
+
+    Hooks `FirebaseMessagingService.onMessageReceived` to dump the payload of every incoming FCM push notification. Useful for understanding the command-and-control protocol of apps that receive instructions via push notifications — a technique used by some adware and stalkerware families.
+  </Accordion>
+</AccordionGroup>
+
+## Cordova modules
+
+<AccordionGroup>
+  <Accordion title="cordova_enable_debugging — enable WebView remote debugging">
+    **Name:** `cordova/cordova_enable_debugging`
+
+    Hooks `WebView.loadUrl` and calls `setWebContentsDebuggingEnabled(true)` before each page load. This enables Chrome DevTools remote debugging for Cordova apps that ship with debugging disabled. After loading this module, open `chrome://inspect` in a desktop Chrome browser to access the full DevTools interface for the app's WebView.
+
+    ```bash
+    medusa> use cordova/cordova_enable_debugging
+    medusa> compile
+    # Then open chrome://inspect in desktop Chrome
+    ```
+  </Accordion>
+
+  <Accordion title="get_loaded_plugins — enumerate Cordova plugins">
+    **Name:** `cordova/get_loaded_plugins`
+
+    Hooks `PluginManager.instantiatePlugin` to print the name of each Cordova plugin as it is loaded. This gives you a complete inventory of the native capabilities the app's JavaScript code can access without needing to decompile the APK.
+  </Accordion>
+
+  <Accordion title="system_exposed_js_api — hook the Cordova JS-to-native bridge">
+    **Name:** `cordova/system_exposed_js_api`
+
+    Hooks `SystemExposedJsApi.exec` — the core method through which JavaScript in a Cordova WebView invokes native plugins. Prints the service name, action, callback ID, and argument string for every bridge call. This is the most important hook for understanding what native capabilities a Cordova app's JavaScript is using, and it is the trust boundary where injection attacks cross from web content into native code.
+  </Accordion>
+</AccordionGroup>
+
+## React Native modules
+
+<AccordionGroup>
+  <Accordion title="get_loaded_modules — enumerate React Native packages">
+    **Name:** `react_native/get_loaded_modules`
+
+    Hooks `ReactInstanceManagerBuilder.addPackage` to print the class name of each React Native package registered with the app. This tells you which native modules are available to the JavaScript bundle without requiring access to the source code.
+  </Accordion>
+
+  <Accordion title="trace_java_methods — trace React Native bridge calls">
+    **Name:** `react_native/trace_java_methods`
+
+    Hooks `JavaMethodWrapper` — the class that wraps native Java methods exposed to React Native's JavaScript bridge — to trace every native method invocation from the JS side. Prints the full method name and arguments. You can configure an exclusion list to filter out noisy framework methods and focus on app-specific bridge calls.
+  </Accordion>
+</AccordionGroup>
+
+## Combined hybrid app analysis session
+
+For a Cordova app where you want to see all bridge calls, loaded plugins, network traffic, and WebView URLs together:
+
+```bash
+medusa> use cordova/system_exposed_js_api
+medusa> use cordova/get_loaded_plugins
+medusa> use webviews/hook_webviews
+medusa> use http_communications/ssl_pinning_bypass
+medusa> compile
+```
+
+For a React Native app:
+
+```bash
+medusa> use root_detection/jailMonkey_react_native
+medusa> use react_native/get_loaded_modules
+medusa> use react_native/trace_java_methods
+medusa> use http_communications/ssl_pinning_bypass
+medusa> compile
+```
+
+<Tip>
+When analysing Cordova apps, load `cordova_enable_debugging` first so that Chrome DevTools is available for JavaScript-level debugging alongside Medusa's native hooks.
+</Tip>

@@ -1,0 +1,1248 @@
+---
+title: 'Medusa interactive command reference'
+description: 'Every interactive command in the Medusa CLI with syntax, flags, and examples — covering Android, iOS, and the Mango static-analysis companion tool.'
+---
+
+Medusa is driven entirely from an interactive prompt. Every action — staging modules, attaching to a process, scanning memory, hooking Java methods — is a typed command. This page documents each command alphabetically within its functional category: start here when you need the exact syntax or flag names for something. Tab completion is available for module paths, package names, and file arguments throughout the prompt.
+
+<Note>
+Commands marked **Android only** exist in `medusa.py` but not `medusa_ios.py`. Commands in the **Mango** section are specific to `mango.py`.
+</Note>
+
+## Session and module management
+
+<AccordionGroup>
+  <Accordion title="add">
+    Add a module file that is not yet indexed by Medusa. The addition is temporary and is lost when you restart.
+
+    **Usage**
+    ```bash
+    add /full/path/to/module.med
+    ```
+
+    **Example**
+    ```bash
+    add /home/user/custom_hooks/my_module.med
+    ```
+
+    <Note>Use `reload` after adding a module to refresh the full index permanently.</Note>
+  </Accordion>
+
+  <Accordion title="compile">
+    Compile all currently staged modules into a single Frida JavaScript agent script. You must run `compile` before `run` whenever you change the staged module list or modify module options.
+
+    **Usage**
+    ```bash
+    compile [-t X]
+    ```
+
+    **Options**
+
+    | Flag | Description |
+    |------|-------------|
+    | `-t X` | Add a `setTimeout` delay of `X` milliseconds before the hooks execute. Useful when you need hooks to fire after the app has initialised. |
+
+    **Examples**
+    ```bash
+    compile
+    compile -t 3000
+    ```
+  </Accordion>
+
+  <Accordion title="export">
+    Save the current staged module list and scratchpad contents to a file (a "recipe") so you can reload the same setup later with `medusa -r <filename>`.
+
+    **Usage**
+    ```bash
+    export <filename>
+    ```
+
+    **Example**
+    ```bash
+    export my_pinning_test.recipe
+    ```
+
+    <Tip>Use the `.recipe` extension by convention. Reload with `medusa -r my_pinning_test.recipe` or `reload -r my_pinning_test.recipe` from inside the prompt.</Tip>
+  </Accordion>
+
+  <Accordion title="import">
+    Import a JavaScript snippet from the `snippets/` directory and append it to the scratchpad. Press Tab after typing `import ` to see available snippets.
+
+    **Usage**
+    ```bash
+    import <snippet-name>
+    ```
+
+    **Example**
+    ```bash
+    import bypass_ssl_android
+    ```
+
+    Run `compile` after importing to include the snippet in the final agent script.
+  </Accordion>
+
+  <Accordion title="options">
+    View and interactively set configurable variables for a staged module. Some modules expose flags or parameters (for example, a timeout value or a boolean toggle) that change their behaviour. After modifying options, run `compile` to apply the changes.
+
+    **Usage**
+    ```bash
+    options <module-name>
+    ```
+
+    **Example**
+    ```bash
+    options webviews/hook_webview
+    ```
+
+    An interactive picker displays each variable's name, current value, default, and description. Select one and enter a new value at the prompt.
+
+    <Warning>Changes take effect only after you run `compile`.</Warning>
+  </Accordion>
+
+  <Accordion title="reload">
+    Refresh Medusa's module index from disk, or restore a previously exported recipe.
+
+    **Usage**
+    ```bash
+    reload [-r <filename>]
+    ```
+
+    **Options**
+
+    | Flag | Description |
+    |------|-------------|
+    | `-r <filename>` | Load modules and scratchpad state from a saved recipe file created with `export`. Replaces the current staged list. |
+
+    **Examples**
+    ```bash
+    reload
+    reload -r saved_modules.recipe
+    ```
+  </Accordion>
+
+  <Accordion title="rem">
+    Remove one or more staged modules. The argument can be an exact module name or a prefix — all staged modules whose names begin with the prefix are removed.
+
+    **Usage**
+    ```bash
+    rem <module>
+    ```
+
+    **Examples**
+    ```bash
+    rem http_communications/ssl_pinning_bypass
+    rem http_communications/
+    ```
+  </Accordion>
+
+  <Accordion title="reset">
+    Clear the entire staged module list and reset the scratchpad. Equivalent to unstaging everything and compiling a blank script.
+
+    **Usage**
+    ```bash
+    reset
+    ```
+  </Accordion>
+
+  <Accordion title="session">
+    Save or load named session files. A session stores staged modules and scratchpad contents as a `.session` file.
+
+    **Usage**
+    ```bash
+    session --save <name>
+    session --load
+    session --del
+    ```
+
+    **Options**
+
+    | Flag | Description |
+    |------|-------------|
+    | `--save <name>` | Save the current state under the given name. |
+    | `--load` | Show a picker of saved sessions and restore the selected one. |
+    | `--del` | Show a picker of saved sessions and delete the selected one. |
+
+    **Example**
+    ```bash
+    session --save com.my.app-pinning
+    ```
+
+    <Warning>Loading a session replaces the current staged modules and scratchpad. Unsaved changes are lost.</Warning>
+  </Accordion>
+
+  <Accordion title="show">
+    Display available modules, categories, or snippets.
+
+    **Usage**
+    ```bash
+    show mods
+    show mods <category>
+    show categories
+    show all
+    show snippets
+    ```
+
+    | Subcommand | Description |
+    |------------|-------------|
+    | `mods` | List currently staged modules. |
+    | `mods <category>` | List modules in the given category with descriptions. |
+    | `categories` | List all module categories. |
+    | `all` | List every available module. |
+    | `snippets` | List available JavaScript snippets (Android only). |
+
+    **Example**
+    ```bash
+    show mods http_communications
+    ```
+  </Accordion>
+
+  <Accordion title="use">
+    Stage one or more modules for inclusion in the next compiled script. Supply an exact module name or a path prefix — all modules starting with the prefix are staged.
+
+    **Usage**
+    ```bash
+    use <module>
+    ```
+
+    **Examples**
+    ```bash
+    use http_communications/ssl_pinning_bypass
+    use http_communications/
+    ```
+
+    Tab completion lists available modules.
+  </Accordion>
+</AccordionGroup>
+
+## Running and attaching to apps
+
+<AccordionGroup>
+  <Accordion title="loaddevice">
+    List available Frida devices and select the one to use for this session. The selected device is remembered for all subsequent commands.
+
+    **Usage**
+    ```bash
+    loaddevice
+    ```
+
+    An interactive numbered list is presented. Enter the index of the device you want to use.
+  </Accordion>
+
+  <Accordion title="list">
+    List installed packages on the connected device, or display details about a specific package.
+
+    **Usage**
+    ```bash
+    list [option]
+    list <package.name>
+    list <package.name> path
+    ```
+
+    **Options**
+
+    | Flag | Description |
+    |------|-------------|
+    | *(none)* | List all installed packages (all categories). |
+    | `-a` | All known packages, excluding APEX packages. |
+    | `-s` | System and pre-installed packages only. |
+    | `-3` | Third-party packages only. |
+    | `<package.name>` | Show full `dumpsys package` output for the named package. |
+    | `<package.name> path` | Show only installation paths (codePath, resourcePath, etc.). |
+
+    **Examples**
+    ```bash
+    list -3
+    list com.example.app
+    list com.example.app path
+    ```
+  </Accordion>
+
+  <Accordion title="run">
+    Compile the staged modules (if needed) and start a Frida instrumentation session against a target package or process.
+
+    **Usage**
+    ```bash
+    run [options] [package.name]
+    ```
+
+    **Options**
+
+    | Flag | Description |
+    |------|-------------|
+    | `<package.name>` | Attach to a running package by name. |
+    | `-t` | Attach to the topmost foreground application. |
+    | `-f <package.name>` | Spawn the package, then attach (spawn mode). |
+    | `-w <package.name>` | Wait for the package to appear, then attach immediately. |
+    | `-n <index>` | Spawn the third-party package at the given index from `list`. |
+    | `-p <pid>` | Attach to an existing process by PID. |
+    | `--host <ip:port>` | Connect to a remote Frida server at the given address. |
+    | `--fallback` | Use the subprocess-based Frida CLI instead of the Python API. Useful for compatibility with certain Frida versions. |
+    | `--record` | Record session output to a log file. |
+    | `--output <filename>` | Specify a filename for `--record` output. Requires `--record`. |
+
+    **Examples**
+    ```bash
+    run com.example.app
+    run -t
+    run -f com.example.app
+    run -w com.example.app
+    run -n 3
+    run -p 12345
+    run -p 1234 --host 10.0.0.5:27042
+    run -f com.example.app --record --output session.log
+    ```
+
+    **In-session commands**
+
+    Once inside a session, the prompt changes to `(in-session)`. Type `?` to see available commands:
+
+    | Command | Description |
+    |---------|-------------|
+    | `?` | Print in-session help. |
+    | `r` | Reload the agent script if it has changed on disk. |
+    | `rs` | Reset the scratchpad, recompile, and reload. |
+    | `sus` | Enter muted mode — suppress output while you add/remove modules. |
+    | `i` | Print application info. |
+    | `t <method>` | Trace a method and print its stack trace live (e.g. `t com.foo.bar.func`). |
+    | `c` | Clear the screen. |
+    | `e` | Exit the session. |
+  </Accordion>
+
+  <Accordion title="run (iOS)">
+    iOS-specific `run` options in `medusa_ios.py`.
+
+    **Usage**
+    ```bash
+    run <package.identifier>
+    run -f <package.identifier>
+    run -n <index>
+    run -p
+    ```
+
+    | Flag | Description |
+    |------|-------------|
+    | `<identifier>` | Attach to a running app by bundle identifier. |
+    | `-f <identifier>` | Spawn the app and attach. |
+    | `-n <index>` | Spawn a package by index from the `list` command. |
+    | `-p` | Show a process picker and attach by PID. |
+  </Accordion>
+</AccordionGroup>
+
+## Java and native hooking
+
+<AccordionGroup>
+  <Accordion title="describe_java_class">
+    Add code to the scratchpad that prints full details about a Java class (fields, methods, constructors) at runtime. Run `compile` to include it in the agent.
+
+    **Usage**
+    ```bash
+    describe_java_class <fully.qualified.ClassName>
+    ```
+
+    **Example**
+    ```bash
+    describe_java_class javax.net.ssl.SSLContext
+    ```
+  </Accordion>
+
+  <Accordion title="hook">
+    Generate hooking code and add it to the scratchpad. Supports interactive Java method hooking, bulk class hooking, native method hooking, and reset.
+
+    **Usage**
+    ```bash
+    hook -f
+    hook -a <ClassName> [--color]
+    hook -n
+    hook -r
+    ```
+
+    **Options**
+
+    | Flag | Description |
+    |------|-------------|
+    | `-f` | Interactive dialog: enter a class name and one or more method names. Hooks log arguments, return values, and optionally a backtrace for every overload. Press Ctrl+C when done. |
+    | `-a <ClassName>` | Hook all methods of the given class. Logs every entry and exit. |
+    | `-a <ClassName> --color` | Same as `-a` but presents a color picker for output highlighting. |
+    | `-n` | Interactive dialog for hooking a native function (imported, exported, or by offset). |
+    | `-r` | Reset all hooks added via `hook` (clears the scratchpad). |
+
+    **Examples**
+    ```bash
+    hook -f
+    hook -a com.example.app.Auth
+    hook -a com.example.app.Auth --color
+    hook -n
+    hook -r
+    ```
+
+    Run `compile` after adding hooks to include them in the agent script.
+  </Accordion>
+
+  <Accordion title="jtrace">
+    Add a stack-trace hook for a Java method to the scratchpad. When the method is called at runtime, the full call stack is printed to the Frida console.
+
+    **Usage**
+    ```bash
+    jtrace <full.class.path.methodName>
+    ```
+
+    **Example**
+    ```bash
+    jtrace com.example.app.network.HttpClient.send
+    ```
+
+    Run `compile` to include the trace in the agent script.
+  </Accordion>
+
+  <Accordion title="dexload">
+    Inject a DEX file into the instrumented application at runtime by adding a `Java.openClassFile().load()` call to the scratchpad.
+
+    **Usage**
+    ```bash
+    dexload /device/path/to/classes.dex
+    ```
+
+    **Example**
+    ```bash
+    dexload /data/local/tmp/payload.dex
+    ```
+
+    Run `compile` to include the call in the agent.
+  </Accordion>
+
+  <Accordion title="get">
+    Print the current value of a field on a live Java object. Use `*` as the field name to dump all fields.
+
+    **Usage**
+    ```bash
+    get <package.name> <full.class.path.fieldName>
+    get <package.name> <full.class.path.*>
+    ```
+
+    **Examples**
+    ```bash
+    get com.example.app com.example.app.Config.apiKey
+    get com.example.app com.example.app.Config.*
+    ```
+
+    The command attaches to the running process, queries live instances via `Java.choose`, and prints field values. Iterable and HashMap fields are expanded automatically.
+  </Accordion>
+
+  <Accordion title="redirect">
+    Redirect an Android Intent from one Activity to another. Presents an interactive prompt for the source activity, new destination package, and new destination activity.
+
+    **Usage**
+    ```bash
+    redirect
+    ```
+
+    You will be prompted for:
+    - Initial destination Activity (the class name being intercepted)
+    - New destination package name
+    - New destination activity name
+
+    The generated code is added to the scratchpad. Run `compile` to activate.
+  </Accordion>
+</AccordionGroup>
+
+## Native libraries
+
+<AccordionGroup>
+  <Accordion title="enumerate">
+    Enumerate the exported functions of a native library for a target package. Results are sorted and printed.
+
+    **Usage**
+    ```bash
+    enumerate <package.name> <libname.so> [--attach]
+    ```
+
+    **Options**
+
+    | Flag | Description |
+    |------|-------------|
+    | `--attach` | Attach to an already-running process instead of spawning (can give more complete results for some libraries). |
+
+    **Examples**
+    ```bash
+    enumerate com.example.app libnative.so
+    enumerate com.example.app libnative.so --attach
+    ```
+  </Accordion>
+
+  <Accordion title="libs">
+    List native libraries loaded by the target application.
+
+    **Usage**
+    ```bash
+    libs (-a | -s | -j) <package.name> [--attach]
+    ```
+
+    **Options**
+
+    | Flag | Description |
+    |------|-------------|
+    | `-a` | All loaded libraries (system + application). |
+    | `-s` | System libraries only. |
+    | `-j` | Application libraries only. |
+    | `--attach` | Attach to the running process instead of spawning. |
+
+    **Examples**
+    ```bash
+    libs -a com.example.app
+    libs -j com.example.app --attach
+    ```
+  </Accordion>
+
+  <Accordion title="load">
+    Force the instrumented application to load a native library.
+
+    **Usage**
+    ```bash
+    load <package.name> /device/path/to/library.so
+    ```
+
+    **Example**
+    ```bash
+    load com.example.app /data/local/tmp/libpayload.so
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Memory inspection
+
+<AccordionGroup>
+  <Accordion title="memmap">
+    Display process memory mappings for a running application and interactively inspect a selected region.
+
+    **Usage**
+    ```bash
+    memmap <package.name>
+    ```
+
+    **Example**
+    ```bash
+    memmap com.example.app
+    ```
+
+    An interactive picker shows all `/proc/<pid>/maps` entries. Select a region to print its start address and size. Requires the app to be running. Root access is required to read `/proc` maps.
+  </Accordion>
+
+  <Accordion title="memscan">
+    Scan the memory of a running application for C2 indicators, secrets, or Nuclei template matches.
+
+    **Usage**
+    ```bash
+    memscan -c2 <package.name>
+    memscan -s  <package.name>
+    memscan -nt <package.name> </path/to/template(s)>
+    memscan -a  <package.name>
+    ```
+
+    **Options**
+
+    | Flag | Description |
+    |------|-------------|
+    | `-c2` | Check extracted hostnames against VirusTotal. Requires a configured `virustotal_api_key` in `config.yaml`. |
+    | `-s` | Scan for secrets using regular-expression signatures from `assets/sigs.json`. |
+    | `-nt <package> <path>` | Scan using one or more Nuclei templates (file or directory). |
+    | `-a` | Run all scans: C2 check and secrets scan. |
+
+    **Examples**
+    ```bash
+    memscan -s com.example.app
+    memscan -c2 com.example.app
+    memscan -nt com.example.app /path/to/nuclei-templates/
+    memscan -a com.example.app
+    ```
+
+    <Note>URLs listed in `assets/whitelist.txt` are excluded from C2 scanning. Add trusted CDN and analytics domains there to suppress noise.</Note>
+  </Accordion>
+
+  <Accordion title="memops">
+    Open an interactive memory inspection and manipulation session for a native library used by the target application. Supports reading, writing, and searching memory regions.
+
+    **Usage**
+    ```bash
+    memops <package.name> <libname.so>
+    ```
+
+    **Example**
+    ```bash
+    memops com.example.app libnative.so
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Configuration and settings
+
+<AccordionGroup>
+  <Accordion title="agent">
+    Open the compiled agent script in the configured editor so you can inspect or manually edit the generated JavaScript.
+
+    **Usage**
+    ```bash
+    agent
+    ```
+
+    The editor is read from `default_editor` in `config.yaml` (default: `vim`).
+  </Accordion>
+
+  <Accordion title="configure">
+    Interactively update Medusa settings stored in `config.yaml`.
+
+    **Usage**
+    ```bash
+    configure
+    ```
+
+    You will be prompted to choose a setting to modify:
+
+    | Setting | Description |
+    |---------|-------------|
+    | `default_editor` | Editor used by `agent` and `pad` commands. Default: `vim`. |
+    | `virustotal_api_key` | API key required for `memscan -c2`. |
+
+    Type `exit` at the prompt to save and quit. Changes are written to `config.yaml` immediately.
+  </Accordion>
+
+  <Accordion title="pad">
+    Open the scratchpad module in the configured editor for direct editing. The scratchpad holds custom JavaScript added via `hook`, `jtrace`, `import`, and similar commands.
+
+    **Usage**
+    ```bash
+    pad
+    ```
+
+    The editor defaults to `vim`. Configure it with `configure` → `default_editor`. Run `compile` after saving edits.
+  </Accordion>
+
+  <Accordion title="info">
+    Print the help text and description of a specific module.
+
+    **Usage**
+    ```bash
+    info <module-name>
+    ```
+
+    **Example**
+    ```bash
+    info http_communications/ssl_pinning_bypass
+    ```
+  </Accordion>
+
+  <Accordion title="search">
+    Search available modules by keyword.
+
+    **Usage**
+    ```bash
+    search <keyword>
+    ```
+
+    **Example**
+    ```bash
+    search ssl
+    ```
+
+    Matches are highlighted in the output.
+  </Accordion>
+</AccordionGroup>
+
+## Networking and servers
+
+<AccordionGroup>
+  <Accordion title="startserver">
+    Start a TCP socket server for use with Medusa's intent monitor (Stheno integration). Broadcasts intent data received from the `intents/start_activity` module to connected clients.
+
+    **Usage**
+    ```bash
+    startserver [address] [port]
+    ```
+
+    Defaults to `localhost:1711` when no arguments are given.
+
+    **Examples**
+    ```bash
+    startserver
+    startserver localhost 1234
+    ```
+  </Accordion>
+
+  <Accordion title="stopserver">
+    Stop a running socket server started with `startserver`.
+
+    **Usage**
+    ```bash
+    stopserver
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Shell and utilities
+
+<AccordionGroup>
+  <Accordion title="c">
+    Execute a shell command on the local host machine.
+
+    **Usage**
+    ```bash
+    c <shell command>
+    ```
+
+    **Example**
+    ```bash
+    c ls -la ./modules/
+    ```
+  </Accordion>
+
+  <Accordion title="cc">
+    Execute a command on the connected Android device via ADB shell. If called without arguments, opens an interactive ADB shell.
+
+    **Usage**
+    ```bash
+    cc [command]
+    ```
+
+    **Examples**
+    ```bash
+    cc
+    cc ls /data/local/tmp
+    ```
+  </Accordion>
+
+  <Accordion title="clear">
+    Clear the terminal screen.
+
+    **Usage**
+    ```bash
+    clear
+    ```
+  </Accordion>
+
+  <Accordion title="exit">
+    Exit Medusa. You are prompted to save the current setup as a recipe, optionally keep the compiled agent script, and optionally reset the scratchpad.
+
+    **Usage**
+    ```bash
+    exit
+    ```
+  </Accordion>
+
+  <Accordion title="shell">
+    Spawn the local system shell (`$SHELL`).
+
+    **Usage**
+    ```bash
+    shell
+    ```
+  </Accordion>
+
+  <Accordion title="snippet">
+    Print the source code of a snippet from the `snippets/` directory without adding it to the scratchpad.
+
+    **Usage**
+    ```bash
+    snippet <snippet-name>
+    ```
+
+    **Example**
+    ```bash
+    snippet redirect_intent
+    ```
+  </Accordion>
+
+  <Accordion title="status">
+    Print a summary of the currently selected device, package, loaded libraries, and enumerated native functions.
+
+    **Usage**
+    ```bash
+    status
+    ```
+  </Accordion>
+
+  <Accordion title="swap">
+    Swap the position of two staged modules in the compilation order. Some modules must execute before others; use this to adjust ordering.
+
+    **Usage**
+    ```bash
+    swap <index1> <index2>
+    ```
+
+    Indices are zero-based and match the numbers shown by `show mods`.
+
+    **Example**
+    ```bash
+    swap 0 5
+    ```
+  </Accordion>
+
+  <Accordion title="help">
+    Display the built-in help. Pass a command name to see its usage.
+
+    **Usage**
+    ```bash
+    help
+    help <command-name>
+    ```
+
+    **Example**
+    ```bash
+    help memscan
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Mango commands
+
+Mango (`mango.py`) is Medusa's companion for static analysis, manifest inspection, and device automation. Run it with `python3 mango.py [session-file]`. The following commands are available at the `mango➤` prompt.
+
+<AccordionGroup>
+  <Accordion title="import">
+    Import an APK file for analysis. Extracts the manifest, activities, services, providers, receivers, strings, and secrets into the session database. Use `--mass` to import all APKs in a directory tree.
+
+    **Usage**
+    ```bash
+    import /full/path/to/foo.apk
+    import /full/path/to/apks/ --mass
+    ```
+
+    **Examples**
+    ```bash
+    import /tmp/com.example.app.apk
+    import /tmp/apk_collection/ --mass
+    ```
+  </Accordion>
+
+  <Accordion title="show (Mango)">
+    Display information about the loaded application and database.
+
+    **Usage**
+    ```bash
+    show <subcommand> [flags]
+    ```
+
+    | Subcommand | Description |
+    |------------|-------------|
+    | `applications` | List apps in the database and switch the active one. |
+    | `database` | Print the database schema. |
+    | `exposure` | Print all exported components, deeplinks, and potential attack surface. |
+    | `info` | Print metadata about the loaded app. |
+    | `manifest` | Print the full AndroidManifest.xml. |
+    | `manifest_entry` | Print manifest entries (activities, services, receivers, providers, deeplinks, intentFilters). Add `-e` for exported-only. |
+    | `activities` | List activities. Add `-e` for exported-only. |
+    | `services` | List services. Add `-e` for exported-only. |
+    | `receivers` | List receivers. Add `-e`, or `-d` for dynamically registered. |
+    | `providers` | List content providers. Add `-e` for exported-only. |
+    | `permissions` | List permissions. |
+    | `deeplinks` | List deeplinks. Use `-n <N>` to limit output. |
+    | `secrets` | List detected secrets. Add `-v` for vulnerable ones only. |
+    | `strings` | List extracted strings. |
+    | `libraries` | List native libraries referenced in the manifest. |
+
+    **Example**
+    ```bash
+    show exposure
+    show activities -e
+    show secrets -v
+    ```
+  </Accordion>
+
+  <Accordion title="pull">
+    Extract an APK from the connected device and save it to the current directory.
+
+    **Usage**
+    ```bash
+    pull <package.name>
+    ```
+
+    **Example**
+    ```bash
+    pull com.example.app
+    ```
+
+    You are prompted to import the pulled APK immediately.
+  </Accordion>
+
+  <Accordion title="patch">
+    Repackage an APK with `debuggable=true` in the manifest. Requires `apksigner` and `zipalign` to be installed.
+
+    **Usage**
+    ```bash
+    patch /full/path/to/foo.apk
+    ```
+  </Accordion>
+
+  <Accordion title="proxy">
+    View or modify the proxy configuration on the connected device.
+
+    **Usage**
+    ```bash
+    proxy get
+    proxy set <ip:port>
+    proxy set <ip:port> -t
+    proxy reset
+    ```
+
+    | Subcommand | Description |
+    |------------|-------------|
+    | `get` | Show the current proxy settings. |
+    | `set <ip:port>` | Set the device proxy to the given address. |
+    | `set <ip:port> -t` | Set a transparent proxy (requires ADB root). |
+    | `reset` | Clear the proxy configuration. |
+
+    **Example**
+    ```bash
+    proxy set 192.168.1.10:8080
+    ```
+  </Accordion>
+
+  <Accordion title="deeplink">
+    Send an Android Intent to trigger a deeplink, or generate a proof-of-concept HTML file.
+
+    **Usage**
+    ```bash
+    deeplink <deeplink-url>
+    deeplink <deeplink-url> --poc
+    ```
+
+    **Examples**
+    ```bash
+    deeplink myapp://open/settings
+    deeplink myapp://open/settings --poc
+    ```
+  </Accordion>
+
+  <Accordion title="trace (Mango)">
+    Run `frida-trace` against a method or class (a wrapper around the `frida-trace` CLI).
+
+    **Usage**
+    ```bash
+    trace -j <method>
+    trace -n <function>
+    trace -a <class>
+    ```
+
+    | Flag | Description |
+    |------|-------------|
+    | `-j` | Trace a Java method. |
+    | `-n` | Trace a native function. |
+    | `-a` | Trace all methods of a class. |
+  </Accordion>
+
+  <Accordion title="start / startsrv / stopsrv">
+    Send an intent to start an activity or start/stop a service of the loaded application.
+
+    **Usage**
+    ```bash
+    start <activity-name>
+    startsrv <service-name>
+    stopsrv <service-name>
+    ```
+
+    Tab completion lists available activities and services. Root ADB is required for non-exported components.
+  </Accordion>
+
+  <Accordion title="query">
+    Execute a raw SQL query against the session database and print results.
+
+    **Usage**
+    ```bash
+    query SELECT * FROM Application
+    ```
+
+    Run `show database` first to see the table schema.
+  </Accordion>
+
+  <Accordion title="diff">
+    Generate a git-style diff between multiple AndroidManifest.xml versions stored in the database for a given package.
+
+    **Usage**
+    ```bash
+    diff <package.name>
+    ```
+
+    Requires at least two versions of the package to have been imported.
+  </Accordion>
+
+  <Accordion title="decodeflag">
+    Decode an integer value into its constituent Android Intent, PendingIntent, or ContentProvider flag names.
+
+    **Usage**
+    ```bash
+    decodeflag <integer>
+    ```
+
+    **Example**
+    ```bash
+    decodeflag 0x10000000
+    ```
+  </Accordion>
+
+  <Accordion title="screencap">
+    Capture the device screen and save it as a PNG file.
+
+    **Usage**
+    ```bash
+    screencap -o <filename.png>
+    ```
+
+    **Example**
+    ```bash
+    screencap -o screen1.png
+    ```
+  </Accordion>
+
+  <Accordion title="installagent">
+    Install the Medusa companion agent APK on the connected device. The agent is required for `notify` and other features that need device-side broadcast support.
+
+    **Usage**
+    ```bash
+    installagent
+    ```
+  </Accordion>
+
+  <Accordion title="installBurpCert">
+    Push a Burp Suite CA certificate to the device at `/sdcard/burp.cer`. Requires Burp to be running on `127.0.0.1:8080`.
+
+    **Usage**
+    ```bash
+    installBurpCert
+    ```
+  </Accordion>
+
+  <Accordion title="jdwp">
+    Attach a `jdb` Java debugger session to a running debuggable application.
+
+    **Usage**
+    ```bash
+    jdwp <package.name>
+    ```
+
+    The application must have `android:debuggable="true"` in its manifest. Use `patch` to enable this if needed.
+  </Accordion>
+
+  <Accordion title="jlog / nlog">
+    Display crash logs from ADB logcat.
+
+    ```bash
+    jlog   # Java crash logs (adb logcat -s AndroidRuntime)
+    nlog   # Native crash logs (adb logcat -s libc,DEBUG)
+    ```
+  </Accordion>
+
+  <Accordion title="logcat">
+    Stream ADB logcat output filtered to a specific package.
+
+    **Usage**
+    ```bash
+    logcat <package.name>
+    ```
+
+    The application must be running. Exit with Ctrl+C.
+  </Accordion>
+
+  <Accordion title="notify">
+    Send a notification broadcast to the device to trigger notification listeners. Requires the Medusa agent to be installed.
+
+    **Usage**
+    ```bash
+    notify '<title>' '<body>'
+    ```
+
+    **Example**
+    ```bash
+    notify 'Test' 'This is a test notification'
+    ```
+  </Accordion>
+
+  <Accordion title="search (Mango)">
+    Search strings, activities, services, receivers, and providers for a keyword. Optionally search resource IDs within a specific APK file.
+
+    **Usage**
+    ```bash
+    search <keyword>
+    search <resource-id> /path/to/app.apk
+    ```
+
+    **Examples**
+    ```bash
+    search api_key
+    search 0x7F1300DA /path/to/app.apk
+    ```
+  </Accordion>
+
+  <Accordion title="note">
+    Manage analyst notes attached to the current app in the database.
+
+    **Usage**
+    ```bash
+    note add
+    note show
+    note del
+    note update
+    ```
+  </Accordion>
+
+  <Accordion title="adb">
+    Start an interactive ADB prompt for the connected device. Type `exit` to return to the Mango prompt.
+
+    **Usage**
+    ```bash
+    adb
+    ```
+  </Accordion>
+
+  <Accordion title="box">
+    Start a BusyBox interactive shell on the connected device. Automatically selects the correct BusyBox binary for the device architecture (armv7 or armv8).
+
+    **Usage**
+    ```bash
+    box
+    ```
+  </Accordion>
+
+  <Accordion title="kill">
+    Force-stop a running app on the device. Tab completion lists available packages.
+
+    **Usage**
+    ```bash
+    kill <package.name>
+    ```
+
+    **Example**
+    ```bash
+    kill com.example.app
+    ```
+  </Accordion>
+
+  <Accordion title="spawn">
+    Launch an app on the device using a `monkey` intent. Tab completion lists available packages.
+
+    **Usage**
+    ```bash
+    spawn <package.name>
+    ```
+
+    **Example**
+    ```bash
+    spawn com.example.app
+    ```
+  </Accordion>
+
+  <Accordion title="install">
+    Install an APK file onto the connected device.
+
+    **Usage**
+    ```bash
+    install /full/path/to/app.apk
+    ```
+  </Accordion>
+
+  <Accordion title="installmultiple">
+    Install multiple APK files for a single package (split APKs / app bundles). Provide a directory or a list of APK paths.
+
+    **Usage**
+    ```bash
+    installmultiple <directory-containing-apks>
+    installmultiple /path/to/base.apk /path/to/split_config.en.apk
+    ```
+  </Accordion>
+
+  <Accordion title="patchmultiple">
+    Set `debuggable=true` in the AndroidManifest.xml for multiple APKs (bundled app patching). Requires `apksigner` and `zipalign`.
+
+    **Usage**
+    ```bash
+    patchmultiple /path/to/base.apk /path/to/split_config.en.apk
+    ```
+  </Accordion>
+
+  <Accordion title="pullmultiple">
+    Extract an APK and all associated split config APKs from the device (for bundled apps). Tab completion lists available packages.
+
+    **Usage**
+    ```bash
+    pullmultiple <package.name>
+    ```
+  </Accordion>
+
+  <Accordion title="uninstall">
+    Uninstall an application from the device. Tab completion lists installed packages.
+
+    **Usage**
+    ```bash
+    uninstall <package.name>
+    ```
+  </Accordion>
+
+  <Accordion title="playstore">
+    Open the Play Store listing for a given package ID in your browser.
+
+    **Usage**
+    ```bash
+    playstore <package.name>
+    ```
+
+    **Example**
+    ```bash
+    playstore com.example.app
+    ```
+  </Accordion>
+
+  <Accordion title="delete">
+    Remove an application record from the session database.
+
+    **Usage**
+    ```bash
+    delete <app_name>:<sha256>:<version>
+    ```
+  </Accordion>
+
+  <Accordion title="type">
+    Start an interactive prompt to send keystrokes from the host to the connected device. Type `exit` to quit.
+
+    **Usage**
+    ```bash
+    type
+    ```
+  </Accordion>
+
+  <Accordion title="man">
+    Print extensive Mango help. Optionally provide a keyword to highlight the relevant section.
+
+    **Usage**
+    ```bash
+    man
+    man <keyword>
+    ```
+
+    **Example**
+    ```bash
+    man proxy
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Non-interactive mode (Android)
+
+You can run Medusa without human interaction by supplying all required arguments on the command line. This is useful for CI pipelines and automated testing.
+
+```bash
+python3 medusa.py \
+  --not-interactive \
+  -r <recipe-file> \
+  -t <seconds> \
+  -p <package.name> \
+  -d <device-id> \
+  -s <output-log-file>
+```
+
+| Flag | Description |
+|------|-------------|
+| `--not-interactive` | Run without user prompts. All other flags become required. |
+| `-r, --recipe` | Recipe file to load (created with `export`). |
+| `-t, --time` | Number of seconds to run before exiting. |
+| `-p, --package-name` | Package name to instrument. |
+| `-d, --device` | Device ID (USB serial or IP:port for remote). |
+| `-s, --save` | Output log filename. |
+
+All five flags (`-r`, `-t`, `-p`, `-d`, `-s`) are required in non-interactive mode. Medusa prints an error and exits if any are missing.
